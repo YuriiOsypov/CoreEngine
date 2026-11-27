@@ -36,7 +36,7 @@ CoreEngine separates your **Control Plane** (schema registry, role-scoped layout
 | Projects (board / Gantt) | Built-in | Plugins / build | Limited | Build it | Custom / AppExchange |
 | Document generation (PDF/HTML) | UI DocEngine + server generate (pinned `@docengine/*`; PDF smoke in DocEngine CI) | Plugins / build | Limited | Build it | Good |
 | Durable multi-step workflows | No in-app queue — **[Activepieces](https://www.activepieces.com/)** (**MIT**), **n8n** (Sustainable Use), or custom webhook via Setup → External Flows. Tasks: advisory lock; Message claim: `SKIP LOCKED` (reclaim can still double-send with stock templates) | Built-in | Built-in + AI | Built-in | Flow + Apex |
-| AI / MCP assistants | Opt-in BFF **MCP** ([`docs/mcp.md`](docs/mcp.md)): Setup → MCP `ce_mcp_…` credentials + human approval for retry/schema writes; same ACL/FLS as GraphQL; **no** in-product AI agents | Built-in MCP server + AI Employees plugins | In-product AI agents | Retool AI | Agentforce (Einstein brand still on some predictive features) |
+| AI / MCP assistants | Opt-in BFF **MCP** ([`docs/mcp.md`](docs/mcp.md)): Setup → MCP `ce_mcp_…` (default **read**); human approval for retry/schema writes — ordinary `create`/`update` run immediately with `write`; same ACL/FLS as GraphQL; **no** in-product AI agents | Built-in MCP server + AI Employees plugins | In-product AI agents | Retool AI | Agentforce (Einstein brand still on some predictive features) |
 | Config as code (packs in git) | Yes | Partial | Yes (SDK) | App source | Metadata / DX |
 | Community / product maturity | Early-stage | Established OSS | Growing OSS CRM | Mature commercial | Mature enterprise |
 | Price | Free / self-hosted (MIT) | Free Core / commercial | Free self-host core; Org license for SSO / row ACL | Paid | Expensive |
@@ -89,7 +89,8 @@ What each starter includes, compliance posture for Clinic/Pricing, vertical matr
 | [`docs/n8n/README.md`](docs/n8n/README.md) | n8n profile, pack flows, Message outbox templates |
 | [`docs/activepieces/README.md`](docs/activepieces/README.md) | Activepieces (MIT) — minimal Compose (`restart: always`); headless seed `registry:seed-activepieces-flows` (CE JWT + project variables; no Platform API keys) |
 | [`docs/n8n-bff-flows.md`](docs/n8n-bff-flows.md) | Setup → External Flows + GraphQL write-back (n8n / Activepieces) |
-| [`docs/mcp.md`](docs/mcp.md) | Opt-in BFF MCP: `ce_mcp_…` credentials, pending approvals, FLS, HTTPS, audit |
+| [`docs/mcp.md`](docs/mcp.md) | Opt-in BFF MCP: `ce_mcp_…` (default read), which writes need approval, prompt-injection warning, FLS, HTTPS, in-process rate limit |
+| [`docs/environment-snapshot.md`](docs/environment-snapshot.md) | Config snapshot API + sibling `coreEngine-env` (sandbox seed / diff / config-only deploy) |
 | [`docs/upgrading.md`](docs/upgrading.md) | Pull → migrate → rebuild |
 | [`docs/backup-restore.md`](docs/backup-restore.md) | Postgres dump / restore |
 | [`docs/generate-document-api.md`](docs/generate-document-api.md) | Automation `generateDocument` |
@@ -104,7 +105,8 @@ What each starter includes, compliance posture for Clinic/Pricing, vertical matr
 
 **MCP** (`MCP_HTTP_ENABLED=true`, [`docs/mcp.md`](docs/mcp.md)):
 
-- **Credentials:** **Setup → MCP** issues opaque `ce_mcp_…` tokens (shown once; scopes `read` / `write` / `schema`). `/api/v1/mcp` accepts those only — never the browser web session.
-- **Approvals:** `retry_message` and schema/layout writes enqueue for human Approve/Reject on the same page (a model boolean is not approval). Schema enqueue also needs `MCP_SCHEMA_WRITE_ENABLED`.
+- **Credentials:** **Setup → MCP** issues opaque `ce_mcp_…` tokens (shown once). Default scope is **`read`**; optional `write` / `schema`. `/api/v1/mcp` accepts those only — never the browser web session.
+- **Approvals:** `retry_message` and schema/layout writes enqueue for human Approve/Reject on the same page (a model boolean is not approval). Schema enqueue also needs `MCP_SCHEMA_WRITE_ENABLED`. Ordinary **`create_record` / `update_record` do not** — they run immediately when the credential has `write` (object ACL still applies). Prefer read-only tokens; grant `write` only when an admin consciously opts in.
+- **Prompt injection:** Sales (and similar) packs store **untrusted** inbound email/message bodies. An agent with a `write` token that reads that text in the same session can be steered into record writes. Keep inbox inspection on **read** credentials, or separate read vs write sessions — see [`docs/mcp.md`](docs/mcp.md#prompt-injection--untrusted-record-text).
 - **FLS:** record tools use the GraphQL facade (dotted filters/sorts, related search, redaction); covered by MCP FLS tests and `node scripts/audit-backend.mjs` (discovers `/api/v1/mcp`).
-- **Transport / limits:** local `http://127.0.0.1` is fine; remote endpoints must be HTTPS. Rate limit is in-process per BFF instance.
+- **Transport / limits:** local `http://127.0.0.1` is fine; remote endpoints must be HTTPS. Rate limit is **in-process per BFF instance** — run **one** BFF for MCP (or accept ~N× the limit across N replicas) until a shared/Postgres-backed counter exists.
