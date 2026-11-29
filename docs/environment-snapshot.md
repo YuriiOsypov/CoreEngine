@@ -20,7 +20,7 @@ Set `APP_ENV=sandbox` on the sandbox BFF. `GET /health` returns `environment: "s
 
 ## Sibling tool (environment manager)
 
-[`../coreEngine-env`](../../coreEngine-env) (GitHub: [YuriiOsypov/coreEngine-env](https://github.com/YuriiOsypov/coreEngine-env)) holds both BFF URLs and tokens. It seeds the sandbox, diffs by stable keys, and deploys configuration only after the kernel lists match. It never opens Postgres. Deploy never writes business records.
+[`../coreEngine-env`](../../coreEngine-env) (GitHub: [YuriiOsypov/CoreEngine-env](https://github.com/YuriiOsypov/CoreEngine-env)) holds both BFF URLs and tokens. It seeds the sandbox, diffs by stable keys, and deploys configuration only after the kernel lists match. It never opens Postgres. Deploy never writes business records.
 
 ```bash
 cd ../coreEngine-env
