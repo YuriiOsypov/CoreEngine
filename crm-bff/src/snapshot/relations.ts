@@ -46,9 +46,22 @@ function selectedSet(entities: readonly string[]): Set<string> {
   return new Set(entities.map((name) => name.trim().toLowerCase()).filter(Boolean))
 }
 
-function blocksWhenMissing(edge: FkEdge): boolean {
+export function blocksWhenMissing(edge: FkEdge): boolean {
   if (edge.required) return true
   return edge.onDelete.toUpperCase().includes('RESTRICT')
+}
+
+/**
+ * Optional FKs between selected objects can be written after all inserts.
+ * Needed when A↔B cycles exist (e.g. message.source_message ↔ incoming_message).
+ */
+export function isDeferredImportEdge(
+  edge: FkEdge,
+  selected: ReadonlySet<string>,
+): boolean {
+  if (!selected.has(edge.fromEntity) || !selected.has(edge.toEntity)) return false
+  if (blocksWhenMissing(edge)) return false
+  return true
 }
 
 /** Parents before children. Selected objects only. */
@@ -137,19 +150,27 @@ export function planRecordImport(
 
 export function orderParentFirst<T extends { recordId: string }>(
   rows: readonly T[],
-  parentField: string | null,
-  readParent: (row: T) => string | null,
+  parentField: string | null | readonly string[],
+  readParent: (row: T, field: string) => string | null,
 ): T[] {
-  if (!parentField) return [...rows]
+  const fields = (Array.isArray(parentField)
+    ? parentField
+    : parentField
+      ? [parentField]
+      : []
+  ).filter(Boolean)
+  if (!fields.length) return [...rows]
   const byId = new Map(rows.map((row) => [row.recordId, row]))
   const seen = new Set<string>()
   const ordered: T[] = []
   function visit(row: T): void {
     if (seen.has(row.recordId)) return
     seen.add(row.recordId)
-    const parentId = readParent(row)
-    const parent = parentId ? byId.get(parentId) : undefined
-    if (parent) visit(parent)
+    for (const field of fields) {
+      const parentId = readParent(row, field)
+      const parent = parentId ? byId.get(parentId) : undefined
+      if (parent) visit(parent)
+    }
     ordered.push(row)
   }
   for (const row of rows) visit(row)

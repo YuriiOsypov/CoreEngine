@@ -2,15 +2,17 @@
  * Message outbox claim policy and SQL.
  * Pure module: no database import, so tests can load it without a pool.
  *
- * A claim sets delivery_status=sending, sending_since=now, attempts=attempts+1.
- * Rows still sending after staleMinutes are claimed again (process died).
- * Rows at maxAttempts are marked failed instead of claimed.
- * A caught failure returns the row to queued and keeps sending_since, so the
- * same window is the backoff — a persistent error does not retry every tick.
+ * A claim takes a due queued row → delivery_status=sending, sending_since=now
+ * (lease), attempts=attempts+1, and a stable provider_idempotency_key (minted
+ * once if empty). Stale sending rows are NOT reclaimed — past the lease they
+ * move to manual_review for a human to decide. A caught failure returns the
+ * row to queued and keeps sending_since as backoff so a persistent error does
+ * not retry every tick.
  */
 
 export const DEFAULT_MESSAGE_STALE_MINUTES = 15
 export const DEFAULT_MESSAGE_MAX_ATTEMPTS = 5
+export const MESSAGE_STATUS_MANUAL_REVIEW = 'manual_review'
 
 export type MessageOutboxPolicy = {
   nowIso: string
@@ -28,7 +30,8 @@ export type MessageOutboxSqlInput = {
 
 export type MessageOutboxSql = {
   claimSql: string
-  exhaustSql: string
+  /** Past-lease sending → manual_review (never auto-resend). */
+  expireLeaseSql: string
   releaseSql: string
 }
 
@@ -60,6 +63,20 @@ export function readAttempts(value: unknown): number {
   return Math.floor(n)
 }
 
+export function messageIdempotencyKey(messageId: string): string {
+  return `ce-message-${String(messageId).trim()}`
+}
+
+/** Prefer the persisted provider key; fall back to the stable per-message key. */
+export function resolveMessageProviderIdempotencyKey(
+  messageId: string,
+  record?: Record<string, unknown> | null,
+): string {
+  const fromRecord = record?.provider_idempotency_key
+  if (typeof fromRecord === 'string' && fromRecord.trim()) return fromRecord.trim()
+  return messageIdempotencyKey(messageId)
+}
+
 function asPromoted(promoted: ReadonlySet<string> | readonly string[]): Set<string> {
   return promoted instanceof Set ? promoted : new Set(promoted)
 }
@@ -87,6 +104,14 @@ function sendingSinceExpr(alias: string, promoted: Set<string>): string {
   const fromJson = `NULLIF(${alias}.data->>'sending_since', '')::timestamptz`
   if (promoted.has('sending_since')) {
     return `COALESCE(${alias}.${quoteIdent('sending_since')}, ${fromJson})`
+  }
+  return fromJson
+}
+
+function providerKeyExpr(alias: string, promoted: Set<string>): string {
+  const fromJson = `NULLIF(${alias}.data->>'provider_idempotency_key', '')`
+  if (promoted.has('provider_idempotency_key')) {
+    return `NULLIF(COALESCE(${alias}.${quoteIdent('provider_idempotency_key')}, ${fromJson}), '')`
   }
   return fromJson
 }
@@ -121,14 +146,36 @@ function assignStatus(alias: string, promoted: Set<string>, statusSql: string): 
   return parts.join(',\n         ')
 }
 
-function assignClaim(alias: string, promoted: Set<string>, nowParam: string): string {
-  const nextAttempts = `(${attemptsExpr(alias, promoted)} + 1)`
+/**
+ * Mint once per send intent: reuse an existing provider key so a later manual
+ * retry can still dedupe at the channel; otherwise ce-message-{id}-{uuid}.
+ * Evaluated in a claim CTE so jsonb + promoted columns share one UUID.
+ */
+function mintProviderKeySql(alias: string, promoted: Set<string>): string {
+  const existing = providerKeyExpr(alias, promoted)
+  return `COALESCE(
+           ${existing},
+           'ce-message-' || ${alias}.record_id::text || '-' || gen_random_uuid()::text
+         )`
+}
+
+function assignClaimFromCte(
+  alias: string,
+  cteAlias: string,
+  promoted: Set<string>,
+  nowParam: string,
+): string {
+  const nextAttempts = `${cteAlias}.next_attempts`
+  const providerKey = `${cteAlias}.provider_key`
   const dataExpr = `jsonb_set(
            jsonb_set(
-             jsonb_set(COALESCE(${alias}.data, '{}'::jsonb), '{delivery_status}', '"sending"'::jsonb, true),
-             '{sending_since}', to_jsonb(${nowParam}::text), true
+             jsonb_set(
+               jsonb_set(COALESCE(${alias}.data, '{}'::jsonb), '{delivery_status}', '"sending"'::jsonb, true),
+               '{sending_since}', to_jsonb(${nowParam}::text), true
+             ),
+             '{attempts}', to_jsonb(${nextAttempts}), true
            ),
-           '{attempts}', to_jsonb(${nextAttempts}), true
+           '{provider_idempotency_key}', to_jsonb(${providerKey}), true
          )`
   const parts = [`data = ${dataExpr}`]
   if (promoted.has('delivery_status')) {
@@ -140,11 +187,15 @@ function assignClaim(alias: string, promoted: Set<string>, nowParam: string): st
   if (promoted.has('attempts')) {
     parts.push(`${quoteIdent('attempts')} = ${nextAttempts}`)
   }
+  if (promoted.has('provider_idempotency_key')) {
+    parts.push(`${quoteIdent('provider_idempotency_key')} = ${providerKey}`)
+  }
   parts.push('updated_at = now()')
   return parts.join(',\n         ')
 }
 
-function dueOrStale(
+/** Due queued only — never auto-reclaim sending (lease expiry → manual_review). */
+function dueQueued(
   alias: string,
   promoted: Set<string>,
   nowParam: string,
@@ -157,27 +208,18 @@ function dueOrStale(
   const scheduled = scheduledExpr(alias, promoted)
   const backoffElapsed = `(${since} IS NULL OR ${since} <= ${staleParam}::timestamptz)`
   return `${draftOkExpr(alias, promoted)}
-           AND (
-             (
-               ${status} = 'queued'
-               AND ${scheduled} IS NOT NULL
-               AND (${scheduled})::timestamptz <= ${nowParam}::timestamptz
-               AND ${attempts} < ${maxParam}::bigint
-               AND ${backoffElapsed}
-             )
-             OR (
-               ${status} = 'sending'
-               AND ${backoffElapsed}
-               AND ${attempts} < ${maxParam}::bigint
-             )
-           )`
+           AND ${status} = 'queued'
+           AND ${scheduled} IS NOT NULL
+           AND (${scheduled})::timestamptz <= ${nowParam}::timestamptz
+           AND ${attempts} < ${maxParam}::bigint
+           AND ${backoffElapsed}`
 }
 
 /**
  * Claim params (typed): $1 now, $2 staleBefore, $3 maxAttempts, $4 limit.
  * Claim params (jsonb): $1 collection, $2 now, $3 staleBefore, $4 maxAttempts, $5 limit.
- * Exhaust params (typed): $1 staleBefore, $2 maxAttempts.
- * Exhaust params (jsonb): $1 collection, $2 staleBefore, $3 maxAttempts.
+ * Expire-lease params (typed): $1 staleBefore.
+ * Expire-lease params (jsonb): $1 collection, $2 staleBefore.
  * Release params (typed): $1 id, $2 maxAttempts.
  * Release params (jsonb): $1 collection, $2 id, $3 maxAttempts.
  */
@@ -190,43 +232,50 @@ export function buildMessageOutboxSql(input: MessageOutboxSqlInput): MessageOutb
   const claimStale = jsonb ? '$3' : '$2'
   const claimMax = jsonb ? '$4' : '$3'
   const claimLimit = jsonb ? '$5' : '$4'
-  const exhaustStale = jsonb ? '$2' : '$1'
-  const exhaustMax = jsonb ? '$3' : '$2'
+  const expireStale = jsonb ? '$2' : '$1'
   const releaseId = jsonb ? '$2' : '$1'
   const releaseMax = jsonb ? '$3' : '$2'
   const entityFilter = jsonb ? `d.entity_api_name = $1 AND ` : ''
   const claimEntity = jsonb ? `m.entity_api_name = $1 AND ` : ''
-  const exhaustEntity = jsonb ? `m.entity_api_name = $1 AND ` : ''
+  const expireEntity = jsonb ? `m.entity_api_name = $1 AND ` : ''
   const releaseEntity = jsonb ? `m.entity_api_name = $1 AND ` : ''
 
   const since = sendingSinceExpr('d', promoted)
   const scheduled = scheduledExpr('d', promoted)
   const releaseStatus = `CASE WHEN ${attemptsExpr('m', promoted)} >= ${releaseMax}::bigint THEN 'failed' ELSE 'queued' END`
+  const manualReview = `'${MESSAGE_STATUS_MANUAL_REVIEW}'::text`
 
   const claimSql = `WITH due AS (
        SELECT d.record_id
        FROM ${relation} AS d
-       WHERE ${entityFilter}${dueOrStale('d', promoted, claimNow, claimStale, claimMax)}
+       WHERE ${entityFilter}${dueQueued('d', promoted, claimNow, claimStale, claimMax)}
          ${deleted}
        ORDER BY COALESCE(${since}, (${scheduled})::timestamptz) ASC NULLS LAST
        FOR UPDATE SKIP LOCKED
        LIMIT ${claimLimit}
+     ),
+     claimed AS (
+       SELECT m.record_id,
+              (${attemptsExpr('m', promoted)} + 1) AS next_attempts,
+              (${mintProviderKeySql('m', promoted)}) AS provider_key
+       FROM ${relation} AS m
+       INNER JOIN due ON due.record_id = m.record_id
+       WHERE ${claimEntity}${statusExpr('m', promoted)} = 'queued'
      )
      UPDATE ${relation} AS m
-     SET ${assignClaim('m', promoted, claimNow)}
-     FROM due
-     WHERE ${claimEntity}m.record_id = due.record_id
-       AND ${statusExpr('m', promoted)} IN ('queued', 'sending')
+     SET ${assignClaimFromCte('m', 'c', promoted, claimNow)}
+     FROM claimed AS c
+     WHERE ${claimEntity}m.record_id = c.record_id
+       AND ${statusExpr('m', promoted)} = 'queued'
      RETURNING m.*`
 
-  const exhaustSql = `UPDATE ${relation} AS m
-     SET ${assignStatus('m', promoted, `'failed'::text`)}
-     WHERE ${exhaustEntity}${draftOkExpr('m', promoted)}
+  const expireLeaseSql = `UPDATE ${relation} AS m
+     SET ${assignStatus('m', promoted, manualReview)}
+     WHERE ${expireEntity}${draftOkExpr('m', promoted)}
        AND ${statusExpr('m', promoted)} = 'sending'
-       AND ${attemptsExpr('m', promoted)} >= ${exhaustMax}::bigint
        AND (
          ${sendingSinceExpr('m', promoted)} IS NULL
-         OR ${sendingSinceExpr('m', promoted)} <= ${exhaustStale}::timestamptz
+         OR ${sendingSinceExpr('m', promoted)} <= ${expireStale}::timestamptz
        )
        ${deleted}
      RETURNING m.record_id`
@@ -241,5 +290,5 @@ export function buildMessageOutboxSql(input: MessageOutboxSqlInput): MessageOutb
        )
      RETURNING m.*`
 
-  return { claimSql, exhaustSql, releaseSql }
+  return { claimSql, expireLeaseSql, releaseSql }
 }

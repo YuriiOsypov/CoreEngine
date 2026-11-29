@@ -66,10 +66,23 @@ export async function executeRetryMessage(
     throw new Error(`${collection} record not found: ${recordId}`)
   }
 
+  // Prefer the row's provider key (lease / prior claim). Fresh key only when empty
+  // so an approved retry can still dedupe at the channel if the first send landed.
+  const existingKey =
+    typeof before.provider_idempotency_key === 'string'
+      ? before.provider_idempotency_key.trim()
+      : ''
+  const idempotencyKey =
+    existingKey || `ce-message-${recordId}-mcp-retry-${Date.now()}`
+  const sendingSince = new Date().toISOString()
   const updated = await updateRecord(
     collection,
     recordId,
-    { delivery_status: 'sending' },
+    {
+      delivery_status: 'sending',
+      sending_since: sendingSince,
+      provider_idempotency_key: idempotencyKey,
+    },
     null,
     { actorUserId, access: { me } },
   )
@@ -87,7 +100,6 @@ export async function executeRetryMessage(
     },
   })
 
-  const idempotencyKey = `ce-message-${recordId}-mcp-retry-${Date.now()}`
   const flowResult = await runLocalFlow(
     connectionKey,
     {
@@ -96,7 +108,12 @@ export async function executeRetryMessage(
       collection,
       recordId,
       idempotencyKey,
-      record: { ...updated, delivery_status: 'sending' },
+      record: {
+        ...updated,
+        delivery_status: 'sending',
+        sending_since: sendingSince,
+        provider_idempotency_key: idempotencyKey,
+      },
       pendingApproved: true,
     },
     { kind: 'user', me },

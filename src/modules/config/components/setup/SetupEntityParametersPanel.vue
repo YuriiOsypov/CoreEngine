@@ -481,7 +481,7 @@ onMounted(() => {
               hintTooltip(
                 t(
                   'setup.entityParameters.inheritOwnerFromHint',
-                  'When set, new rows copy Owner (owner_id) from the related parent (master-detail style). Created By stays the creating user. Use for child objects such as opportunity items under an opportunity.',
+                  'When set, new rows copy Owner (owner_id) from the related parent (master-detail style). Changing the parent’s owner also updates existing children. Created By stays the creating user. Use for child objects such as opportunity items under an opportunity.',
                 ),
               )
             "

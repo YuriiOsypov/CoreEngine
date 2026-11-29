@@ -37,10 +37,13 @@ const props = withDefaults(
     /** Show hamburger for overlay navigation (phone / tablet-narrow). */
     showNavToggle?: boolean
     navOpen?: boolean
+    /** Sandbox install: show the warning inline with the app name. */
+    sandbox?: boolean
   }>(),
   {
     showNavToggle: false,
     navOpen: false,
+    sandbox: false,
   },
 )
 
@@ -302,6 +305,14 @@ defineExpose({ reload })
       <span class="app-top-bar__brand-text">{{ brandLabel }}</span>
     </button>
 
+    <span
+      v-if="props.sandbox"
+      class="app-top-bar__sandbox"
+      :title="t('app.sandboxBanner', 'Sandbox. Changes here are not in production.')"
+    >
+      {{ t('app.sandboxBanner', 'Sandbox. Changes here are not in production.') }}
+    </span>
+
     <div class="app-top-bar__spacer" />
 
     <div class="app-top-bar__actions">
@@ -548,6 +559,21 @@ defineExpose({ reload })
   font-weight: 700;
   letter-spacing: -0.01em;
   overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.app-top-bar__sandbox {
+  background: color-mix(in srgb, var(--p-yellow-500, #eab308) 28%, transparent);
+  border-radius: 999px;
+  color: var(--p-text-color, inherit);
+  flex: 0 1 auto;
+  font-size: 0.8rem;
+  font-weight: 600;
+  line-height: 1.2;
+  max-width: min(32rem, 46vw);
+  overflow: hidden;
+  padding: 0.2rem 0.7rem;
   text-overflow: ellipsis;
   white-space: nowrap;
 }

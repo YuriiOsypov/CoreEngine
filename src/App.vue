@@ -118,6 +118,7 @@ onErrorCaptured((error) => {
     <AppHeaderUtilities
       v-if="showGlobalChrome"
       ref="topBarRef"
+      :sandbox="sandboxEnvironment"
       :show-nav-toggle="showAppSidebar && isNarrow"
       :nav-open="navOpen"
       @toggle-nav="toggleNav"
@@ -142,14 +143,6 @@ onErrorCaptured((error) => {
       />
 
       <div class="app-root__main flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-        <Message
-          v-if="sandboxEnvironment"
-          severity="warn"
-          :closable="false"
-          class="app-chrome-banner"
-        >
-          {{ t('app.sandboxBanner', 'Sandbox. Changes here are not in production.') }}
-        </Message>
         <Message
           v-if="rolePreviewActive"
           severity="warn"

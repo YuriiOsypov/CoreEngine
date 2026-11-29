@@ -54,6 +54,8 @@
     "registry:smoke-backup-restore": "npx --prefix ./crm-bff tsx --env-file=.env --env-file=supabase/.env ./scripts/smoke-backup-restore.mts",
     "bff:dev": "npm --prefix ./crm-bff run dev",
     "bff:dev:stable": "npm --prefix ./crm-bff run dev:stable",
+    "bff:dev:sandbox": "npx --prefix ./crm-bff tsx ./scripts/start-sandbox-bff.mts",
+    "sandbox:dev": "npx --prefix ./crm-bff tsx ./scripts/start-sandbox-dev.mts",
     "bff:install": "npm --prefix ./crm-bff install",
     "bff:drift": "node ./scripts/run-schema-drift-check.mjs",
     "bff:sync": "node ./scripts/run-schema-sync.mjs",

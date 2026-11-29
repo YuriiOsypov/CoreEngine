@@ -13,6 +13,7 @@ import {
   fetchAppRolesAdmin,
   fetchAppUsersAdmin,
   setAppUserPassword,
+  transferOwnedRecords,
   updateAppUser,
   type AppRoleAdminDto,
   type AppUserAdminDto,
@@ -33,8 +34,11 @@ const searchQuery = ref('')
 const includeInactive = ref(true)
 const dialogVisible = ref(false)
 const passwordDialogVisible = ref(false)
+const transferDialogVisible = ref(false)
 const editingId = ref<string | null>(null)
 const passwordUserId = ref<string | null>(null)
+const transferFromUser = ref<AppUserAdminDto | null>(null)
+const transferToUserId = ref<string | null>(null)
 
 const form = reactive({
   email: '',
@@ -56,6 +60,16 @@ const roleOptions = computed(() =>
     value: role.id,
   })),
 )
+
+const transferToOptions = computed(() => {
+  const fromId = transferFromUser.value?.id
+  return users.value
+    .filter((user) => user.isActive && user.id !== fromId)
+    .map((user) => ({
+      label: userDisplayName(user),
+      value: user.backendUserId || user.id,
+    }))
+})
 
 const filteredUsers = computed(() => {
   const q = searchQuery.value.trim().toLowerCase()
@@ -148,6 +162,52 @@ function openPassword(user: AppUserAdminDto): void {
   passwordDialogVisible.value = true
 }
 
+function openTransfer(user: AppUserAdminDto): void {
+  transferFromUser.value = user
+  transferToUserId.value = null
+  transferDialogVisible.value = true
+}
+
+async function confirmTransfer(): Promise<void> {
+  const from = transferFromUser.value
+  const toOwnerId = transferToUserId.value?.trim()
+  if (!from || !toOwnerId) return
+  const fromOwnerId = (from.backendUserId || from.id || '').trim()
+  if (!fromOwnerId) {
+    showError(
+      new Error(
+        t(
+          'setup.users.transferMissingOwnerId',
+          'Source user has no owner id to transfer from.',
+        ),
+      ),
+    )
+    return
+  }
+  saving.value = true
+  try {
+    const result = await transferOwnedRecords({
+      fromOwnerId,
+      toOwnerId,
+    })
+    transferDialogVisible.value = false
+    toast.add({
+      severity: 'success',
+      summary: t('setup.users.transferDone', 'Records transferred'),
+      detail: t(
+        'setup.users.transferDoneDetail',
+        'Updated {count} record(s). Inherit-owner children follow the parent.',
+        { count: result.totalUpdated },
+      ),
+      life: 5000,
+    })
+  } catch (err) {
+    showError(err, t('setup.users.transferError', 'Failed to transfer records'))
+  } finally {
+    saving.value = false
+  }
+}
+
 async function save(): Promise<void> {
   if (!form.email.trim()) return
   saving.value = true
@@ -234,7 +294,7 @@ onMounted(() => {
       :meta="
         t(
           'setup.users.hint',
-          'Create and manage app users, roles, and login passwords.',
+          'Create and manage app users, roles, and login passwords. Transfer records reassigns a leaver’s owned rows (and inherit-owner children).',
         )
       "
       icon-class="pi pi-users"
@@ -361,8 +421,8 @@ onMounted(() => {
       </Column>
       <Column
         :header="t('setup.columnActions', 'Actions')"
-        style="width: 5rem"
-        header-style="width: 5rem"
+        style="width: 8rem"
+        header-style="width: 8rem"
       >
         <template #body="{ data }">
           <Button
@@ -371,6 +431,19 @@ onMounted(() => {
             rounded
             :aria-label="t('setup.users.setPassword', 'Set password')"
             @click="openPassword(data)"
+          />
+          <Button
+            icon="pi pi-users"
+            text
+            rounded
+            :aria-label="t('setup.users.transferRecords', 'Transfer records')"
+            v-tooltip.top="
+              t(
+                'setup.users.transferRecordsHint',
+                'Reassign this user’s owned records (leaver handoff). Child rows with Inherit owner from parent follow the parent.',
+              )
+            "
+            @click="openTransfer(data)"
           />
         </template>
       </Column>
@@ -521,6 +594,62 @@ onMounted(() => {
           :loading="saving"
           :disabled="!passwordForm.password"
           @click="savePassword"
+        />
+      </template>
+    </Dialog>
+
+    <Dialog
+      v-model:visible="transferDialogVisible"
+      modal
+      :header="t('setup.users.transferRecords', 'Transfer records')"
+      :style="{ width: 'min(28rem, 95vw)' }"
+      :dismissable-mask="!saving"
+      :closable="!saving"
+    >
+      <div class="flex flex-col gap-3">
+        <p class="m-0 text-sm text-muted-color">
+          {{
+            t(
+              'setup.users.transferBody',
+              'Reassign all owner-secured records from {name} to another active user. Rows that inherit owner from a parent follow when that parent moves.',
+              {
+                name: transferFromUser
+                  ? userDisplayName(transferFromUser)
+                  : '',
+              },
+            )
+          }}
+        </p>
+        <div class="flex flex-col gap-1">
+          <label for="transfer-to-user">
+            {{ t('setup.users.transferTo', 'New owner') }}
+          </label>
+          <Select
+            id="transfer-to-user"
+            v-model="transferToUserId"
+            :options="transferToOptions"
+            option-label="label"
+            option-value="value"
+            filter
+            class="w-full"
+            :placeholder="t('setup.users.selectUser', 'Select user')"
+            :disabled="saving"
+          />
+        </div>
+      </div>
+      <template #footer>
+        <Button
+          :label="t('common.cancel', 'Cancel')"
+          severity="secondary"
+          text
+          :disabled="saving"
+          @click="transferDialogVisible = false"
+        />
+        <Button
+          :label="t('setup.users.transferConfirm', 'Transfer')"
+          :loading="saving"
+          :disabled="!transferToUserId"
+          @click="confirmTransfer"
         />
       </template>
     </Dialog>

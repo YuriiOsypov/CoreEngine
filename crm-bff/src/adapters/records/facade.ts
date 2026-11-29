@@ -106,6 +106,11 @@ export type RecordWriteOptions = {
    * trusted server jobs. Omitting access is a type error.
    */
   access: RecordAccess
+  /**
+   * Shared visit set for inheritOwnerFrom owner cascade (parent Change Owner /
+   * bulk leaver transfer). Prevents cycles across recursive child updates.
+   */
+  ownerCascadeVisited?: Set<string>
 }
 
 /** Caller-sent payload (before server hooks) plus nested junction links it implies. */
@@ -1181,16 +1186,29 @@ export async function updateRecord(
     'update',
     recordAuditStampId(options),
   )
+  const previousOwnerId = existing ? readRecordOwnerId(existing) : null
   const nextOwnerId = await resolveOwnerReassignment(
     options.access,
     apiName,
-    existing ? readRecordOwnerId(existing) : null,
+    previousOwnerId,
     requestedOwnerId,
   )
   if (nextOwnerId) parentData.owner_id = nextOwnerId
   const updated = await store.update(apiName, id, parentData, null)
   await applyM2ANestedWrites(apiName, String(id), m2a.nested)
   await applyO2MNestedWrites(apiName, String(id), o2m.nested)
+  if (nextOwnerId) {
+    const { cascadeInheritedOwners } = await import(
+      '../../services/ownerTransfer.js'
+    )
+    await cascadeInheritedOwners({
+      parentEntityApiName: apiName,
+      parentRecordId: String(id),
+      newOwnerId: nextOwnerId,
+      actorUserId: recordAuditStampId(options),
+      visited: options.ownerCascadeVisited,
+    })
+  }
   await recomputeRollupsForChildChange(apiName, {
     before: existing,
     after: updated,

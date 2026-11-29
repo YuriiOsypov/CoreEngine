@@ -1,16 +1,18 @@
 /**
- * Atomically claim due Message outbox rows (queued or stale sending → sending).
+ * Atomically claim due Message outbox rows (queued → sending with a lease).
  * Uses FOR UPDATE SKIP LOCKED so two BFF schedulers cannot claim the same row.
  *
- * sending_since is the claim clock. attempts increments on every claim.
- * A row left in sending (process died after the claim) is reclaimed once
- * sending_since is older than the stale window, until attempts hits the cap.
+ * sending_since is the lease clock. attempts increments on every claim.
+ * A row left in sending past the lease is moved to manual_review — never
+ * auto-reclaimed — so a crash after channel send cannot double-deliver.
+ * provider_idempotency_key is minted once per send intent and passed to flows.
  */
 import { query } from '../db/pool.js'
 import { resolveRecordRelation } from '../schema/crmStorage.js'
 import {
   buildMessageOutboxSql,
   readAttempts,
+  resolveMessageProviderIdempotencyKey,
   type MessageOutboxSql,
 } from './messageOutbox.js'
 
@@ -23,9 +25,10 @@ export type ClaimedMessageRow = {
 
 export type ReleasedClaim = 'requeued' | 'failed' | 'unchanged'
 
-export function messageIdempotencyKey(messageId: string): string {
-  return `ce-message-${String(messageId).trim()}`
-}
+export {
+  messageIdempotencyKey,
+  resolveMessageProviderIdempotencyKey,
+} from './messageOutbox.js'
 
 type OutboxTarget = {
   storage: 'typed' | 'jsonb'
@@ -74,7 +77,7 @@ function mapClaimed(rows: Record<string, unknown>[], nowIso: string): ClaimedMes
       return {
         id,
         record,
-        idempotencyKey: messageIdempotencyKey(id),
+        idempotencyKey: resolveMessageProviderIdempotencyKey(id, record),
         attempts: readAttempts(record.attempts),
       }
     })
@@ -94,27 +97,26 @@ function readStatus(row: Record<string, unknown>): string {
 }
 
 /**
- * Mark stale sending rows that already used every attempt as failed.
- * In-flight claims (sending_since inside the window) are left alone.
+ * Move past-lease sending rows to manual_review. In-flight claims
+ * (sending_since inside the window) are left alone. Never auto-resends.
  */
-export async function failExhaustedMessageClaims(options: {
+export async function expireStaleSendingLeases(options: {
   collection: string
   staleBeforeIso: string
-  maxAttempts: number
 }): Promise<number> {
   const target = await loadOutboxTarget(options.collection)
   if (!target) return 0
   const params =
     target.storage === 'jsonb'
-      ? [options.collection, options.staleBeforeIso, options.maxAttempts]
-      : [options.staleBeforeIso, options.maxAttempts]
-  const rows = await query<{ record_id: string }>(target.sql.exhaustSql, params)
+      ? [options.collection, options.staleBeforeIso]
+      : [options.staleBeforeIso]
+  const rows = await query<{ record_id: string }>(target.sql.expireLeaseSql, params)
   return rows.length
 }
 
 /**
- * Claim up to `limit` due rows. Includes queued rows whose backoff has elapsed
- * and sending rows older than the stale window. Returns only rows this caller owns.
+ * Claim up to `limit` due queued rows whose backoff has elapsed.
+ * Sending rows are never claimed — use expireStaleSendingLeases instead.
  */
 export async function claimDueQueuedMessages(options: {
   collection: string
@@ -137,7 +139,7 @@ export async function claimDueQueuedMessages(options: {
 
 /**
  * Put a claimed row back after the flow throws.
- * sent/delivered are left alone (the send already committed).
+ * sent/delivered/manual_review are left alone.
  * failed + attempts at the cap stays failed.
  * Otherwise: queued while attempts remain, failed once the cap is reached.
  * sending_since is kept so the next claim waits out the stale window.

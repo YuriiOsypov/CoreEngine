@@ -101,6 +101,7 @@ import {
   updateAppRole,
   updateAppUser,
 } from '../services/userAdminService.js'
+import { transferOwnedRecords } from '../services/ownerTransfer.js'
 import {
   assertEntityPermission,
   fullAccessPermissionRow,
@@ -2148,6 +2149,39 @@ export const resolvers = {
         after: { passwordChanged: true },
       })
       return ok
+    },
+
+    transferOwnedRecords: async (
+      _: unknown,
+      args: {
+        fromOwnerId: string
+        toOwnerId: string
+        entityApiNames?: string[] | null
+      },
+      ctx: GraphQlAuthContext,
+    ) => {
+      const me = await requireAdminAccess(ctx)
+      const result = await transferOwnedRecords({
+        fromOwnerId: String(args.fromOwnerId ?? ''),
+        toOwnerId: String(args.toOwnerId ?? ''),
+        entityApiNames: args.entityApiNames ?? null,
+        access: { me },
+        actorUserId: actorIdFromMe(me),
+      })
+      await recordConfigAudit(me, {
+        action: 'UPDATE',
+        resourceType: 'user',
+        resourceKey: String(args.fromOwnerId ?? ''),
+        summary: `Transferred owned records to ${args.toOwnerId} (${result.totalUpdated} updated)`,
+        after: {
+          fromOwnerId: result.fromOwnerId,
+          toOwnerId: result.toOwnerId,
+          totalUpdated: result.totalUpdated,
+          totalSkipped: result.totalSkipped,
+          entities: result.entities,
+        },
+      })
+      return result
     },
 
     replaceRolePermissions: async (

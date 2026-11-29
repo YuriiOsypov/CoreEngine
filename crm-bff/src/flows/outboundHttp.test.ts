@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest'
 import {
   allowLoopbackForUrl,
   assertOutboundUrlShape,
+  assertResolvedHostAllowed,
   isBlockedAddress,
+  isDisallowedFlowRedirect,
   isHardBlockedAddress,
   isLoopbackAddress,
   isPrivateAddress,
@@ -101,5 +103,43 @@ describe('assertOutboundUrlShape', () => {
 
   it('accepts plain https URLs', () => {
     expect(assertOutboundUrlShape('https://example.com/hook').host).toBe('example.com')
+  })
+})
+
+describe('assertResolvedHostAllowed', () => {
+  it('rejects literal private and link-local IPs without allowlist', async () => {
+    await expect(assertResolvedHostAllowed('10.0.0.1', false, false)).rejects.toThrow(
+      /blocked address/,
+    )
+    await expect(assertResolvedHostAllowed('169.254.169.254', true, true)).rejects.toThrow(
+      /blocked address/,
+    )
+  })
+
+  it('allows literal private IP when private is allowlisted', async () => {
+    await expect(assertResolvedHostAllowed('10.0.0.1', true, false)).resolves.toEqual([
+      { address: '10.0.0.1', family: 4 },
+    ])
+  })
+
+  it('allows public literal IPs', async () => {
+    await expect(assertResolvedHostAllowed('8.8.8.8', false, false)).resolves.toEqual([
+      { address: '8.8.8.8', family: 4 },
+    ])
+  })
+})
+
+describe('isDisallowedFlowRedirect', () => {
+  it('rejects 3xx responses that include a Location header', () => {
+    expect(isDisallowedFlowRedirect(302, 'https://evil.example/')).toBe(true)
+    expect(isDisallowedFlowRedirect(301, '/private')).toBe(true)
+    expect(isDisallowedFlowRedirect(307, 'http://169.254.169.254/')).toBe(true)
+  })
+
+  it('allows non-redirect statuses and 304', () => {
+    expect(isDisallowedFlowRedirect(200, null)).toBe(false)
+    expect(isDisallowedFlowRedirect(304, null)).toBe(false)
+    expect(isDisallowedFlowRedirect(302, null)).toBe(false)
+    expect(isDisallowedFlowRedirect(302, '   ')).toBe(false)
   })
 })

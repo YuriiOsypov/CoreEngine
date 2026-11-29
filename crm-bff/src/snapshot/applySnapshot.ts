@@ -160,7 +160,10 @@ async function upsertField(entityApiName: string, field: FieldShape): Promise<vo
   await createRegistryField(entityApiName, input, { applyDdl: true })
 }
 
-async function applyEntity(entity: Record<string, unknown>, create: boolean): Promise<void> {
+async function applyEntityMeta(
+  entity: Record<string, unknown>,
+  create: boolean,
+): Promise<string> {
   const apiName = str(entity.apiName).toLowerCase()
   const backend = asObject(entity.backendConfig)
   const meta: EntityMetaInput = {
@@ -208,6 +211,12 @@ async function applyEntity(entity: Record<string, unknown>, create: boolean): Pr
       [apiName, String(entity.group)],
     )
   }
+  return apiName
+}
+
+async function applyEntityFields(entity: Record<string, unknown>): Promise<void> {
+  const apiName = str(entity.apiName).toLowerCase()
+  if (!apiName) return
   const fields = Array.isArray(entity.fields) ? (entity.fields as FieldShape[]) : []
   for (const field of fields) {
     if (!str(field.apiName)) continue
@@ -232,10 +241,15 @@ async function applyDdl(snapshot: ConfigSnapshot): Promise<void> {
   const names = new Set(
     snapshot.entities.map((entity) => str(entity.apiName).toLowerCase()).filter(Boolean),
   )
+  // Pass 1: create every entity shell first so M2O targets exist before fields.
   for (const entity of snapshot.entities) {
     const apiName = str(entity.apiName).toLowerCase()
     if (!apiName) continue
-    await applyEntity(entity, !(await entityExists(apiName)))
+    await applyEntityMeta(entity, !(await entityExists(apiName)))
+  }
+  // Pass 2: fields / relations (requires related entities from pass 1).
+  for (const entity of snapshot.entities) {
+    await applyEntityFields(entity)
   }
   for (const entity of snapshot.platformEntities) {
     const apiName = str(entity.apiName).toLowerCase()
@@ -269,8 +283,22 @@ async function applyDdl(snapshot: ConfigSnapshot): Promise<void> {
       throw error
     }
   }
-}
 
+  // Documents pack objects are internal (excluded from snapshot.entities) but
+  // must stay active for record seed / FK remap. Restore + keep internal so
+  // sandbox exports match production (no false "added doc_*" in env diff).
+  await query(
+    `UPDATE public.entities
+     SET deleted_at = NULL,
+         backend_config = COALESCE(backend_config, '{}'::jsonb) || '{"internal": true}'::jsonb,
+         updated_at = now()
+     WHERE api_name LIKE 'doc_%'
+       AND (
+         deleted_at IS NOT NULL
+         OR COALESCE((backend_config->>'internal')::boolean, false) = false
+       )`,
+  )
+}
 async function applyAutomations(snapshot: ConfigSnapshot): Promise<void> {
   for (const entity of snapshot.entities) {
     const apiName = str(entity.apiName).toLowerCase()
@@ -465,7 +493,8 @@ async function applyDocTemplates(snapshot: ConfigSnapshot): Promise<void> {
       }
       if (sets.length) {
         await query(
-          `UPDATE crm_schema.doc_template SET ${sets.join(', ')} WHERE record_id = $1::uuid`,
+          // record_id is text in crm_schema (UUID fields are stored as text).
+          `UPDATE crm_schema.doc_template SET ${sets.join(', ')} WHERE record_id = $1`,
           params,
         )
       }
@@ -476,7 +505,7 @@ async function applyDocTemplates(snapshot: ConfigSnapshot): Promise<void> {
   )
   for (const row of live) {
     if (keep.has(row.record_id)) continue
-    await query(`DELETE FROM crm_schema.doc_template WHERE record_id = $1::uuid`, [row.record_id])
+    await query(`DELETE FROM crm_schema.doc_template WHERE record_id = $1`, [row.record_id])
   }
 }
 
@@ -487,7 +516,7 @@ function jsonParam(column: string, value: unknown): unknown {
 
 function jsonCast(column: string, index: number): string {
   if (column === 'body' || column === 'field_mapping') return `$${index}::jsonb`
-  if (column === 'role') return `$${index}::uuid`
+  // role / record_id FKs are text columns in crm_schema — do not cast to uuid.
   return `$${index}`
 }
 
@@ -495,19 +524,29 @@ export async function applyConfigSnapshot(body: unknown): Promise<{ applied: tru
   assertConfigOnly(body)
   const snapshot = body as ConfigSnapshot
   assertKernelMatch(snapshot.kernelMigrations ?? [], await readKernelMigrations())
-  await applyDdl(snapshot)
-  await applyRoles(snapshot)
-  await applyAutomations(snapshot)
-  await applyTasks(snapshot)
+  const step = async (name: string, fn: () => Promise<void>) => {
+    try {
+      await fn()
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      throw new Error(`snapshot apply failed at ${name}: ${message}`)
+    }
+  }
+  await step('ddl', () => applyDdl(snapshot))
+  await step('roles', () => applyRoles(snapshot))
+  await step('automations', () => applyAutomations(snapshot))
+  await step('tasks', () => applyTasks(snapshot))
   const navigation = (snapshot.navigation ?? []).map((row) => ({
     ...row,
     entityApiName: 'crm_navigation',
     groupKey: str(row.groupKey) || 'app',
     payload: row.body ?? row.payload ?? {},
   }))
-  await applyLayouts([...(snapshot.layouts ?? []), ...navigation], UI_LAYOUT_GROUPS)
-  await applyLayouts(snapshot.reports ?? [], [REPORT_GROUP])
-  await applyDashboards(snapshot)
-  await applyDocTemplates(snapshot)
+  await step('layouts', () =>
+    applyLayouts([...(snapshot.layouts ?? []), ...navigation], UI_LAYOUT_GROUPS),
+  )
+  await step('reports', () => applyLayouts(snapshot.reports ?? [], [REPORT_GROUP]))
+  await step('dashboards', () => applyDashboards(snapshot))
+  await step('docTemplates', () => applyDocTemplates(snapshot))
   return { applied: true }
 }

@@ -18,7 +18,7 @@ n8n is not part of CoreEngine. Profile `automation` in `docker-compose.minimal.y
 | Client admin | Setup → External Flows keys (`dispatch_outbound_message`, …) on/off — **no raw n8n URLs** when Destination = Your n8n |
 | You / partner | n8n canvas, credentials, Slack/Telegram failed-execution alerts |
 
-**Preferred outbox:** multichannel notifications and automations. `message` / `incoming_message` are ordinary objects — **no BFF special-case code**. Create a Sales `message` row (with **Is Draft** off) → pack automation `queue_outbound_message` sets `delivery_status=queued`. If **Scheduled send at** is empty, `dispatch_outbound_message` fires the n8n flow; if set, Setup → Tasks **`dispatch_due_messages`** claims the row (`sending`, `sending_since`, `attempts`, `FOR UPDATE SKIP LOCKED`) and triggers the same flow when due. A `sending` row older than `staleMinutes` is reclaimed; after `maxAttempts` it is marked `failed`. **Reclaim ≠ idempotent SMTP:** if send succeeds and Mark sent never runs, the next reclaim can email again (see [`../n8n-bff-flows.md`](../n8n-bff-flows.md)). The same pack rules also run **on update** when **Is Draft** changes (draft On → Off).
+**Preferred outbox:** multichannel notifications and automations. `message` / `incoming_message` are ordinary objects — **no BFF special-case code**. Create a Sales `message` row (with **Is Draft** off) → pack automation `queue_outbound_message` sets `delivery_status=queued`. If **Scheduled send at** is empty, `dispatch_outbound_message` fires the n8n flow; if set, Setup → Tasks **`dispatch_due_messages`** claims the row (`sending` + lease + `provider_idempotency_key`, `FOR UPDATE SKIP LOCKED`) and triggers the same flow when due. A `sending` row older than `staleMinutes` moves to **`manual_review`** (not auto-resent). Requeue only after a human checks the channel (see [`../n8n-bff-flows.md`](../n8n-bff-flows.md)). The same pack rules also run **on update** when **Is Draft** changes (draft On → Off).
 
 **Send button / n8n rules** (in [`dispatch-outbound-message.workflow.json`](./dispatch-outbound-message.workflow.json)): if the Message is still draft → PATCH `is_draft=false` and stop (automations queue + dispatch once); if not draft → channel send → Mark sent → when **To user** is set, **POST** a new `incoming_message` (owner=`to_user`) and link `message.source_message`. Integration has **Modify all** on `incoming_message` and may pass `owner_id` on create.
 
@@ -28,7 +28,7 @@ n8n is not part of CoreEngine. Profile `automation` in `docker-compose.minimal.y
 
 Convention: flow key `dispatch_outbound_message` → n8n webhook path **`ce-dispatch_outbound_message`**. BFF resolves `{N8N_BASE_URL}/webhook/ce-{key}` when the flow has `config.target=n8n`.
 
-Delivery outcome is tracked only via `delivery_status` (`queued` / `sending` / `sent` / `delivered` / `failed`) — put free-text errors in `body`. Integration needs **View/Modify all** on `message` (seeded in the Sales pack) so write-back works for rep-owned rows.
+Delivery outcome is tracked via `delivery_status` (`queued` / `sending` / `manual_review` / `sent` / `delivered` / `failed`) plus `provider_idempotency_key` — put free-text errors in `body`. Integration needs **View/Modify all** on `message` (seeded in the Sales pack) so write-back works for rep-owned rows.
 
 ### Pack / production templates
 

@@ -227,6 +227,17 @@ export async function resolveEntityOwnerSecurity(
   )
 }
 
+/** Entity api_names with `backend_config.rowLevelSecurity = "owner"`. */
+export async function listOwnerSecuredEntityApiNames(): Promise<string[]> {
+  const configs = await loadOwnerConfigs()
+  const out: string[] = []
+  for (const [apiName, config] of configs) {
+    if (config.mode === 'owner') out.push(apiName)
+  }
+  out.sort()
+  return out
+}
+
 /**
  * Backend user ids (`owner_id` values) for everyone on the given app role.
  * `roleKey` is `me.roleId` (backend_role_id or app_roles.id text).

@@ -1,21 +1,23 @@
 /**
  * SSRF guard for admin-configured HTTP flow URLs.
  * - http(s) only, no credentials in the URL
- * - destination IPs checked at connect time (pinned lookup → no DNS rebinding)
- * - redirects followed manually and re-validated (max 3)
- * - link-local / cloud-metadata / broadcast ranges are never reachable, even
- *   when the host is on FLOWS_HTTP_ALLOWED_HOSTS
+ * - hostname resolved before connect; private / link-local / metadata ranges blocked
+ *   (RFC1918 private may be waived only for FLOWS_HTTP_ALLOWED_HOSTS and configured
+ *   n8n / Activepieces bases — link-local / loopback / metadata are never waived
+ *   except loopback under the narrow local-dev rules below)
+ * - connect-time DNS pin via undici Agent lookup (no DNS rebinding mid-request)
+ * - redirects are **not** followed (manual mode + reject 3xx with Location)
+ *
  * Private RFC1918 targets need FLOWS_HTTP_ALLOWED_HOSTS (e.g. "n8n" or "n8n:5678"
  * on a Docker/compose network). Loopback (127.0.0.0/8, ::1) is hard-blocked by
  * default; local host-BFF → published n8n/Activepieces is allowed when the URL host
  * matches N8N_BASE_URL / N8N_WEBHOOK_URL / ACTIVEPIECES_BASE_URL (non-production),
  * or FLOWS_ALLOW_LOOPBACK=true. Also allowed: those same configured hosts on private ranges.
  */
-import { lookup as dnsLookup, type LookupAddress } from 'node:dns'
+import { lookup as dnsLookup, promises as dnsPromises, type LookupAddress } from 'node:dns'
 import { BlockList, isIP } from 'node:net'
 import { Agent, fetch, type Response } from 'undici'
 
-const MAX_REDIRECTS = 3
 const REQUEST_TIMEOUT_MS = 15_000
 
 /** Private ranges that an allowlisted host may target (n8n on Docker network, etc.). */
@@ -181,6 +183,49 @@ export function assertOutboundUrlShape(raw: string): URL {
   return url
 }
 
+/** True when a 3xx response would leave this origin (SSRF via Location). */
+export function isDisallowedFlowRedirect(status: number, locationHeader: string | null): boolean {
+  if (status === 304) return false
+  if (status < 300 || status >= 400) return false
+  return Boolean(locationHeader && locationHeader.trim())
+}
+
+/**
+ * Resolve hostname (or validate literal IP) and ensure at least one address is
+ * allowed. Throws when every resolution is private/link-local/metadata (or the
+ * literal IP itself is blocked).
+ */
+export async function assertResolvedHostAllowed(
+  hostname: string,
+  allowPrivate: boolean,
+  allowLoopback: boolean,
+): Promise<LookupAddress[]> {
+  const host = hostname.replace(/^\[|\]$/g, '').trim()
+  if (!host) throw new Error('Flow URL host is invalid')
+
+  if (isIP(host)) {
+    if (isBlockedAddress(host, allowPrivate, allowLoopback)) {
+      throw new Error(`Flow URL host "${host}" is a blocked address`)
+    }
+    return [{ address: host, family: isIP(host) as 4 | 6 }]
+  }
+
+  let addresses: LookupAddress[]
+  try {
+    addresses = await dnsPromises.lookup(host, { all: true })
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    throw new Error(`Flow URL host "${host}" could not be resolved: ${message}`)
+  }
+  const usable = addresses.filter(
+    (entry) => !isBlockedAddress(entry.address, allowPrivate, allowLoopback),
+  )
+  if (!usable.length) {
+    throw new Error(`Flow URL host "${host}" resolves to a blocked address`)
+  }
+  return usable
+}
+
 function guardedAgent(allowPrivate: boolean, allowLoopback: boolean): Agent {
   return new Agent({
     connect: {
@@ -217,51 +262,39 @@ function guardedAgent(allowPrivate: boolean, allowLoopback: boolean): Agent {
 }
 
 /**
- * fetch() for flow handlers. `headersFor(url)` is re-evaluated per hop so
- * secrets can be scoped to the original origin.
+ * fetch() for flow handlers. `headersFor(url)` is evaluated once for the
+ * original URL — redirects are rejected, not followed.
  */
 export async function guardedFlowFetch(
   rawUrl: string,
   init: { method: string; body?: string },
   headersFor: (url: URL) => Record<string, string>,
 ): Promise<Response> {
-  let url = assertOutboundUrlShape(rawUrl)
-  let method = init.method
-  let body = init.body
-  for (let hop = 0; ; hop += 1) {
-    const allowPrivate = hostAllowsPrivate(url)
-    const allowLoopback = allowLoopbackForUrl(url)
-    const host = hostnameFromUrl(url)
-    if (isIP(host) && isBlockedAddress(host, allowPrivate, allowLoopback)) {
-      throw new Error(`Flow URL host "${url.hostname}" is a blocked address`)
-    }
-    const dispatcher = guardedAgent(allowPrivate, allowLoopback)
-    let response: Response
-    try {
-      response = await fetch(url, {
-        method,
-        headers: headersFor(url),
-        body: method === 'GET' || method === 'HEAD' ? undefined : body,
-        redirect: 'manual',
-        dispatcher,
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      })
-    } finally {
-      void dispatcher.close()
-    }
-    if (response.status < 300 || response.status >= 400 || response.status === 304) {
-      return response
-    }
+  const url = assertOutboundUrlShape(rawUrl)
+  const allowPrivate = hostAllowsPrivate(url)
+  const allowLoopback = allowLoopbackForUrl(url)
+  const host = hostnameFromUrl(url)
+  await assertResolvedHostAllowed(host, allowPrivate, allowLoopback)
+
+  const dispatcher = guardedAgent(allowPrivate, allowLoopback)
+  try {
+    const response = await fetch(url, {
+      method: init.method,
+      headers: headersFor(url),
+      body:
+        init.method === 'GET' || init.method === 'HEAD' ? undefined : init.body,
+      redirect: 'manual',
+      dispatcher,
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    })
     const location = response.headers.get('location')
-    if (!location) return response
-    if (hop >= MAX_REDIRECTS) throw new Error('Flow URL redirected too many times')
-    url = assertOutboundUrlShape(new URL(location, url).toString())
-    if (
-      response.status === 303 ||
-      ((response.status === 301 || response.status === 302) && method === 'POST')
-    ) {
-      method = 'GET'
-      body = undefined
+    if (isDisallowedFlowRedirect(response.status, location)) {
+      throw new Error(
+        `Flow URL redirected (${response.status}); redirects are disabled for SSRF protection`,
+      )
     }
+    return response
+  } finally {
+    void dispatcher.close()
   }
 }

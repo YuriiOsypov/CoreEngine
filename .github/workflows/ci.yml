@@ -54,6 +54,11 @@ jobs:
           fi
       - run: npm run typecheck
       - run: npm test
+      - name: DocEngine render smoke (pinned @docengine/pdf-renderer)
+        if: env.DOCENGINE_ALLOW_STUBS != 'true'
+        run: npm run test:docengine-render
+        env:
+          DOCENGINE_REAL_RENDER: '1'
 
   unit:
     name: App unit tests

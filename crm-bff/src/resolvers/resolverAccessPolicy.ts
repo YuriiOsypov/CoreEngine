@@ -78,6 +78,7 @@ export const ADMIN_MUTATIONS = new Set([
   'createAppUser',
   'updateAppUser',
   'setAppUserPassword',
+  'transferOwnedRecords',
   'replaceRolePermissions',
   'setFieldIsUnique',
   'createRegistryField',

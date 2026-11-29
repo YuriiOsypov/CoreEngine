@@ -1,17 +1,15 @@
 /**
  * Dispatch Message outbox rows whose scheduled_send_at is due.
- * Claims rows atomically (queued or stale sending → sending) then triggers
- * dispatch_outbound_message.
+ * Claims due queued rows (→ sending + lease + provider idempotency key), expires
+ * past-lease sending rows to manual_review, then triggers dispatch_outbound_message.
  *
- * The idempotency key is ce-message-{id}. The shipped n8n template uses it as
- * the SMTP Message-ID and skips send only when delivery_status is already
- * sent or delivered. A reclaimed sending row is therefore sent again; the
- * attempt cap is what bounds that, not the key.
+ * Past-lease rows are never auto-resent. The flow payload carries the persisted
+ * provider_idempotency_key as idempotencyKey for channel dedupe on manual retry.
  */
 import { runLocalFlow } from '../flows/localFlows.js'
 import {
   claimDueQueuedMessages,
-  failExhaustedMessageClaims,
+  expireStaleSendingLeases,
   releaseClaimedMessage,
 } from './claimQueuedMessages.js'
 import { resolveConnectionKey } from './connectionKey.js'
@@ -37,10 +35,9 @@ export async function dispatchDueMessages(
   const limit = positiveInt(params.limit, DEFAULT_LIMIT)
   const policy = resolveMessageOutboxPolicy(params)
 
-  const exhausted = await failExhaustedMessageClaims({
+  const leaseExpired = await expireStaleSendingLeases({
     collection,
     staleBeforeIso: policy.staleBeforeIso,
-    maxAttempts: policy.maxAttempts,
   })
 
   const claimed = await claimDueQueuedMessages({
@@ -66,7 +63,11 @@ export async function dispatchDueMessages(
           collection,
           recordId: row.id,
           idempotencyKey: row.idempotencyKey,
-          record: { ...row.record, delivery_status: 'sending' },
+          record: {
+            ...row.record,
+            delivery_status: 'sending',
+            provider_idempotency_key: row.idempotencyKey,
+          },
         },
         { kind: 'system' },
       )
@@ -98,7 +99,9 @@ export async function dispatchDueMessages(
     dispatched,
     failed,
     requeued,
-    exhausted,
+    leaseExpired,
+    /** @deprecated alias of leaseExpired (was auto-fail of exhausted reclaim) */
+    exhausted: leaseExpired,
     staleMinutes: policy.staleMinutes,
     maxAttempts: policy.maxAttempts,
     errors: errors.slice(0, 10),

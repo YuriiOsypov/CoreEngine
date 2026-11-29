@@ -650,6 +650,10 @@
                 "value": "sending"
               },
               {
+                "text": "Manual review",
+                "value": "manual_review"
+              },
+              {
                 "text": "Sent",
                 "value": "sent"
               },
@@ -670,6 +674,14 @@
           "label": "Sending since",
           "type": "DATETIME",
           "interface": "datetime",
+          "readonly": true,
+          "isIndexed": true
+        },
+        {
+          "apiName": "provider_idempotency_key",
+          "label": "Provider idempotency key",
+          "type": "STRING",
+          "interface": "input",
           "readonly": true,
           "isIndexed": true
         },
@@ -738,7 +750,8 @@
             "setFields": {
               "delivery_status": "queued",
               "attempts": 0,
-              "sending_since": "$NULL"
+              "sending_since": "$NULL",
+              "provider_idempotency_key": "$NULL"
             },
             "actions": []
           },

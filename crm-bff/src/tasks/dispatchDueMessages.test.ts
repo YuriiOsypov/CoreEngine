@@ -1,13 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const claimDueQueuedMessages = vi.fn()
-const failExhaustedMessageClaims = vi.fn()
+const expireStaleSendingLeases = vi.fn()
 const releaseClaimedMessage = vi.fn()
 const runLocalFlow = vi.fn()
 
 vi.mock('./claimQueuedMessages.js', () => ({
   claimDueQueuedMessages: (...args: unknown[]) => claimDueQueuedMessages(...args),
-  failExhaustedMessageClaims: (...args: unknown[]) => failExhaustedMessageClaims(...args),
+  expireStaleSendingLeases: (...args: unknown[]) => expireStaleSendingLeases(...args),
   releaseClaimedMessage: (...args: unknown[]) => releaseClaimedMessage(...args),
 }))
 
@@ -20,28 +20,33 @@ import { dispatchDueMessages } from './dispatchDueMessages.js'
 describe('dispatchDueMessages', () => {
   beforeEach(() => {
     claimDueQueuedMessages.mockReset()
-    failExhaustedMessageClaims.mockReset()
+    expireStaleSendingLeases.mockReset()
     releaseClaimedMessage.mockReset()
     runLocalFlow.mockReset()
-    failExhaustedMessageClaims.mockResolvedValue(0)
+    expireStaleSendingLeases.mockResolvedValue(0)
     claimDueQueuedMessages.mockResolvedValue([])
   })
 
-  it('reclaims nothing and does not release a successful send', async () => {
+  it('expires past-lease sending and does not release a successful send', async () => {
     claimDueQueuedMessages.mockResolvedValue([
       {
         id: 'm1',
         attempts: 1,
-        idempotencyKey: 'ce-message-m1',
-        record: { id: 'm1', delivery_status: 'sending', attempts: 1 },
+        idempotencyKey: 'ce-message-m1-abc',
+        record: {
+          id: 'm1',
+          delivery_status: 'sending',
+          attempts: 1,
+          provider_idempotency_key: 'ce-message-m1-abc',
+        },
       },
     ])
     runLocalFlow.mockResolvedValue({ ok: true })
 
     const result = await dispatchDueMessages({ limit: 10, maxAttempts: 5, staleMinutes: 15 })
 
-    expect(failExhaustedMessageClaims).toHaveBeenCalledWith(
-      expect.objectContaining({ collection: 'message', maxAttempts: 5 }),
+    expect(expireStaleSendingLeases).toHaveBeenCalledWith(
+      expect.objectContaining({ collection: 'message' }),
     )
     expect(claimDueQueuedMessages).toHaveBeenCalledWith(
       expect.objectContaining({ collection: 'message', limit: 10, maxAttempts: 5 }),
@@ -50,21 +55,30 @@ describe('dispatchDueMessages', () => {
       'dispatch_outbound_message',
       expect.objectContaining({
         recordId: 'm1',
-        idempotencyKey: 'ce-message-m1',
+        idempotencyKey: 'ce-message-m1-abc',
+        record: expect.objectContaining({
+          provider_idempotency_key: 'ce-message-m1-abc',
+        }),
       }),
       { kind: 'system' },
     )
     expect(releaseClaimedMessage).not.toHaveBeenCalled()
-    expect(result).toMatchObject({ dispatched: 1, failed: 0, requeued: 0, exhausted: 0 })
+    expect(result).toMatchObject({
+      dispatched: 1,
+      failed: 0,
+      requeued: 0,
+      leaseExpired: 0,
+      exhausted: 0,
+    })
   })
 
   it('releases a thrown send instead of forcing queued', async () => {
-    failExhaustedMessageClaims.mockResolvedValue(2)
+    expireStaleSendingLeases.mockResolvedValue(2)
     claimDueQueuedMessages.mockResolvedValue([
       {
         id: 'm2',
         attempts: 2,
-        idempotencyKey: 'ce-message-m2',
+        idempotencyKey: 'ce-message-m2-xyz',
         record: { id: 'm2' },
       },
     ])
@@ -82,6 +96,7 @@ describe('dispatchDueMessages', () => {
       dispatched: 0,
       failed: 1,
       requeued: 1,
+      leaseExpired: 2,
       exhausted: 2,
     })
     expect(result.errors).toEqual(['m2: smtp down'])

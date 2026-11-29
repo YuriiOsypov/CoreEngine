@@ -825,7 +825,7 @@ const messages = {
       description: 'Description',
       params: 'Params (JSON)',
       paramsHint:
-        'generate_slots: { "range": "next_month" }. verify_database: { "entity": "optional" }. call_connection: { "connectionKey": "sync_promo_prices", "payload": {} }. maintain_recent_views: { "retentionDays": 90, "maxPerUserCollection": 200 }. dispatch_due_messages: { "connectionKey": "dispatch_outbound_message", "limit": 50, "staleMinutes": 15, "maxAttempts": 5 }. purge_archived_records: { "retentionDays": 90, "limitPerEntity": 500 }.',
+        'generate_slots: { "range": "next_month" }. verify_database: { "entity": "optional" }. call_connection: { "connectionKey": "sync_promo_prices", "payload": {} }. maintain_recent_views: { "retentionDays": 90, "maxPerUserCollection": 200 }. dispatch_due_messages: { "connectionKey": "dispatch_outbound_message", "limit": 50, "staleMinutes": 15, "maxAttempts": 5 } (past-lease sending → manual_review). purge_archived_records: { "retentionDays": 90, "limitPerEntity": 500 }.',
       paramsObject: 'Params must be a JSON object.',
       paramsInvalid: 'Params JSON is invalid.',
       columnName: 'Name',
@@ -975,7 +975,7 @@ const messages = {
       inheritOwnerFrom: 'Inherit owner from parent',
       inheritOwnerFromNone: 'None (creator owns the row)',
       inheritOwnerFromHint:
-        'When set, new rows copy Owner (owner_id) from the related parent (master-detail style). Created By stays the creating user. Use for child objects such as opportunity items under an opportunity.',
+        'When set, new rows copy Owner (owner_id) from the related parent (master-detail style). Changing the parent’s owner also updates existing children. Created By stays the creating user. Use for child objects such as opportunity items under an opportunity.',
       rowLevelReadAlsoIf: 'Also grant read if',
       rowLevelReadAlsoIfHint:
         'Users matching any selected Users M2O field (for example To user) can read the row in addition to the owner. Update and delete stay owner-only. Typical use: Message inbox.',

@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto'
-import { query } from '../db/pool.js'
+import { query, withTransaction } from '../db/pool.js'
 import { SnapshotHttpError } from './errors.js'
 import { isSandboxEnvironment } from './environment.js'
 import {
   directRelations,
+  isDeferredImportEdge,
   orderParentFirst,
   planRecordImport,
   type FkEdge,
@@ -23,6 +24,9 @@ function asObject(value: unknown): Record<string, unknown> {
 }
 
 export async function loadRelationEdges(): Promise<FkEdge[]> {
+  // Include soft-deleted entities: config apply may soft-delete internal
+  // objects (e.g. doc_*) that are absent from the snapshot entity list, but
+  // their fields/relations/tables remain and record import still needs remaps.
   const rows = await query<{
     from_entity: string
     field: string
@@ -36,7 +40,7 @@ export async function loadRelationEdges(): Promise<FkEdge[]> {
             COALESCE(f.required, false) AS required,
             r.meta AS meta
      FROM public.fields f
-     JOIN public.entities e ON e.id = f.entity_id AND e.deleted_at IS NULL
+     JOIN public.entities e ON e.id = f.entity_id
      JOIN public.relations r ON r.field_id = f.id AND upper(r.kind) = 'M2O'
      JOIN public.entities related ON related.id = r.related_entity_id
      ORDER BY e.api_name, f.api_name`,
@@ -118,19 +122,28 @@ export async function exportSelectedRecords(input: {
   return { order: plan.order, records }
 }
 
-function selfParentField(entity: string, edges: readonly FkEdge[]): string | null {
-  const edge = edges.find(
-    (item) => item.fromEntity === entity && item.toEntity === entity,
-  )
-  return edge?.field ?? null
+/** All self-M2O fields (e.g. item_group.parent + item_group.parent_group). */
+function selfParentFields(entity: string, edges: readonly FkEdge[]): string[] {
+  return edges
+    .filter((item) => item.fromEntity === entity && item.toEntity === entity)
+    .map((item) => item.field)
+}
+
+function coerceId(value: unknown): string | null {
+  if (value == null) return null
+  if (typeof value === 'string') {
+    const text = value.trim()
+    return text && text !== 'null' ? text : null
+  }
+  if (typeof value === 'number' || typeof value === 'bigint') return String(value)
+  if (typeof value === 'object' && value !== null && 'id' in value) {
+    return coerceId((value as { id: unknown }).id)
+  }
+  return null
 }
 
 function readField(row: SnapshotRecord, field: string): string | null {
-  const column = row.columns[field]
-  if (typeof column === 'string' && column) return column
-  const data = row.data[field]
-  if (typeof data === 'string' && data) return data
-  return null
+  return coerceId(row.columns[field]) ?? coerceId(row.data[field])
 }
 
 function writeField(row: SnapshotRecord, field: string, value: string | null): void {
@@ -160,46 +173,161 @@ export async function importSelectedRecords(
     set.add(clear.field)
     clearFields.set(clear.entity, set)
   }
-  const idMap = new Map<string, string>()
+  // Per-entity id maps so message.id cannot be mistaken for incoming_message.id.
+  const idMapByEntity = new Map<string, Map<string, string>>()
   for (const entity of plan.order) {
+    const map = new Map<string, string>()
     for (const row of input.records[entity] ?? []) {
-      if (row.recordId) idMap.set(row.recordId, randomUUID())
+      if (row.recordId) map.set(row.recordId, randomUUID())
     }
+    idMapByEntity.set(entity, map)
   }
-  let imported = 0
-  for (const entity of plan.order) {
-    const parentField = selfParentField(entity, edges)
-    const rows = orderParentFirst(input.records[entity] ?? [], parentField, (row) =>
-      parentField ? readField(row, parentField) : null,
-    )
-    const fkFields = edges.filter((edge) => edge.fromEntity === entity)
-    for (const row of rows) {
-      for (const field of clearFields.get(entity) ?? []) writeField(row, field, null)
-      for (const edge of fkFields) {
-        const current = readField(row, edge.field)
-        if (!current) continue
-        const mapped = idMap.get(current)
-        writeField(row, edge.field, mapped ?? null)
+  const remapFk = (toEntity: string, current: string): string | null =>
+    idMapByEntity.get(toEntity)?.get(current) ?? null
+
+  type TxQuery = typeof query
+  const imported = await withTransaction(async (tx: TxQuery) => {
+    // Optional: skip FK triggers for this transaction (superuser / REPLICATION).
+    // Use a savepoint so permission errors do not abort the whole import tx.
+    let fksOff = false
+    await tx('SAVEPOINT before_replication_role')
+    try {
+      await tx(`SELECT set_config('session_replication_role', 'replica', true)`)
+      fksOff = true
+      await tx('RELEASE SAVEPOINT before_replication_role')
+    } catch {
+      await tx('ROLLBACK TO SAVEPOINT before_replication_role')
+      fksOff = false
+    }
+
+    for (const entity of [...plan.order].reverse()) {
+      const exists = await tx<{ exists: boolean }>(
+        `SELECT to_regclass($1) IS NOT NULL AS exists`,
+        [`crm_schema.${entity}`],
+      )
+      if (!exists[0]?.exists) continue
+      await tx(`DELETE FROM crm_schema.${quoteIdent(entity)}`)
+    }
+
+    const selected = new Set(plan.order)
+    const deferredEdges = edges.filter((edge) => isDeferredImportEdge(edge, selected))
+    const deferredByEntity = new Map<string, FkEdge[]>()
+    for (const edge of deferredEdges) {
+      const list = deferredByEntity.get(edge.fromEntity) ?? []
+      list.push(edge)
+      deferredByEntity.set(edge.fromEntity, list)
+    }
+    type DeferredPatch = {
+      entity: string
+      recordId: string
+      fields: Record<string, string | null>
+    }
+    const patches: DeferredPatch[] = []
+
+    let count = 0
+    for (const entity of plan.order) {
+      const entityIds = idMapByEntity.get(entity) ?? new Map()
+      const parentFields = selfParentFields(entity, edges)
+      const rows = orderParentFirst(
+        input.records[entity] ?? [],
+        parentFields,
+        (row, field) => readField(row, field),
+      )
+      const fkFields = edges.filter((edge) => edge.fromEntity === entity)
+      const deferredFields = new Set(
+        (deferredByEntity.get(entity) ?? []).map((edge) => edge.field),
+      )
+      for (const row of rows) {
+        for (const field of clearFields.get(entity) ?? []) writeField(row, field, null)
+        for (const edge of fkFields) {
+          const current = readField(row, edge.field)
+          if (!current) continue
+          writeField(row, edge.field, remapFk(edge.toEntity, current))
+        }
+        writeField(row, 'owner_id', null)
+
+        const newId = row.recordId ? entityIds.get(row.recordId) : undefined
+        if (!newId) {
+          throw new SnapshotHttpError(
+            500,
+            `Missing remapped id for ${entity} record ${row.recordId || '(empty)'}`,
+          )
+        }
+
+        // Defer optional FKs (cycles like message ↔ incoming_message) until all rows exist.
+        const deferredValues: Record<string, string | null> = {}
+        for (const field of deferredFields) {
+          deferredValues[field] = readField(row, field)
+          writeField(row, field, null)
+        }
+        if (Object.keys(deferredValues).length) {
+          patches.push({ entity, recordId: newId, fields: deferredValues })
+        }
+
+        await insertRecord(tx, entity, newId, row)
+        count += 1
       }
-      writeField(row, 'owner_id', null)
-      await insertRecord(entity, idMap.get(row.recordId) || randomUUID(), row)
-      imported += 1
     }
-  }
+
+    for (const patch of patches) {
+      await updateRecordFields(tx, patch.entity, patch.recordId, patch.fields)
+    }
+
+    if (fksOff) {
+      await tx(`SELECT set_config('session_replication_role', 'origin', true)`)
+    }
+    return count
+  })
   return { imported }
 }
 
-async function insertRecord(entity: string, recordId: string, row: SnapshotRecord): Promise<void> {
-  const table = quoteIdent(entity)
-  const cols = await query<{ column_name: string }>(
+async function updateRecordFields(
+  tx: typeof query,
+  entity: string,
+  recordId: string,
+  fields: Record<string, string | null>,
+): Promise<void> {
+  const entries = Object.entries(fields).filter(([key]) => IDENT.test(key))
+  if (!entries.length) return
+  const cols = await tx<{ column_name: string }>(
     `SELECT column_name FROM information_schema.columns
      WHERE table_schema = 'crm_schema' AND table_name = $1`,
     [entity],
   )
   const have = new Set(cols.map((column) => column.column_name))
+  const sets: string[] = []
+  const params: unknown[] = [recordId]
+  for (const [key, value] of entries) {
+    if (!have.has(key)) continue
+    params.push(value)
+    sets.push(`${quoteIdent(key)} = $${params.length}`)
+  }
+  if (!sets.length) return
+  await tx(
+    `UPDATE crm_schema.${quoteIdent(entity)}
+     SET ${sets.join(', ')}
+     WHERE ${quoteIdent('record_id')} = $1`,
+    params,
+  )
+}
+
+async function insertRecord(
+  tx: typeof query,
+  entity: string,
+  recordId: string,
+  row: SnapshotRecord,
+): Promise<void> {
+  const table = quoteIdent(entity)
+  const cols = await tx<{ column_name: string; udt_name: string }>(
+    `SELECT column_name, udt_name FROM information_schema.columns
+     WHERE table_schema = 'crm_schema' AND table_name = $1`,
+    [entity],
+  )
+  const have = new Map(cols.map((column) => [column.column_name, column.udt_name]))
   const names = ['record_id']
   const params: unknown[] = [recordId]
-  const placeholders = ['$1::uuid']
+  // crm_schema.record_id is text (UUID field type maps to text).
+  const placeholders = ['$1']
   if (have.has('status')) {
     names.push('status')
     params.push(row.status || 'published')
@@ -218,11 +346,18 @@ async function insertRecord(entity: string, recordId: string, row: SnapshotRecor
   for (const [key, value] of Object.entries(row.columns)) {
     if (!IDENT.test(key) || !have.has(key) || key === 'record_id' || key === 'owner_id') continue
     names.push(key)
-    params.push(value)
-    placeholders.push(`$${params.length}`)
+    const udt = have.get(key)
+    if (udt === 'json' || udt === 'jsonb') {
+      params.push(typeof value === 'string' ? value : JSON.stringify(value ?? null))
+      placeholders.push(`$${params.length}::${udt}`)
+    } else {
+      params.push(value)
+      placeholders.push(`$${params.length}`)
+    }
   }
-  await query(
-    `INSERT INTO crm_schema.${table} (${names.join(', ')}) VALUES (${placeholders.join(', ')})`,
+  const quotedNames = names.map((name) => quoteIdent(name))
+  await tx(
+    `INSERT INTO crm_schema.${table} (${quotedNames.join(', ')}) VALUES (${placeholders.join(', ')})`,
     params,
   )
 }

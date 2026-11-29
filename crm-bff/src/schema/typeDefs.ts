@@ -759,6 +759,20 @@ export const typeDefs = /* GraphQL */ `
     hasPassword: Boolean!
   }
 
+  type TransferOwnedRecordsEntityResult {
+    entityApiName: String!
+    updatedCount: Int!
+    skippedCount: Int!
+  }
+
+  type TransferOwnedRecordsResult {
+    fromOwnerId: String!
+    toOwnerId: String!
+    totalUpdated: Int!
+    totalSkipped: Int!
+    entities: [TransferOwnedRecordsEntityResult!]!
+  }
+
   type RolePermission {
     entityApiName: String!
     canCreate: Boolean!
@@ -910,6 +924,16 @@ export const typeDefs = /* GraphQL */ `
     createAppUser(input: CreateAppUserInput!): AppUserAdmin!
     updateAppUser(id: ID!, input: UpdateAppUserInput!): AppUserAdmin!
     setAppUserPassword(id: ID!, password: String!): Boolean!
+    """
+    Bulk leaver transfer: reassign all owner-secured rows from one user to another
+    (admin). Cascade updates inheritOwnerFrom children when a parent owner changes.
+    Source may be inactive; destination must be active.
+    """
+    transferOwnedRecords(
+      fromOwnerId: ID!
+      toOwnerId: ID!
+      entityApiNames: [String!]
+    ): TransferOwnedRecordsResult!
     """Replace the full CRUD permission matrix for a role."""
     replaceRolePermissions(
       roleId: ID!

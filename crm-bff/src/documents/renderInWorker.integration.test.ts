@@ -1,19 +1,37 @@
 /**
- * Real DocEngine PDF/HTML render.
- * Runs when @docengine/pdf-renderer resolves outside ci/stubs (published
- * @docengine/* or a sibling checkout), or when DOCENGINE_REAL_RENDER=1.
- * Not part of default CoreEngine CI — run via `npm run test:docengine-render`
- * (or DocEngine package CI) against the lockfile pin.
+ * Real DocEngine PDF/HTML render against the lockfile `@docengine/pdf-renderer` pin.
+ * Skips only when ci/stubs is installed (DOCENGINE_ALLOW_STUBS / docengine:use-stub).
+ * CoreEngine CI runs this on the BFF job after npm ci so a broken pin bump fails here,
+ * not only in DocEngine package CI.
  */
+import { existsSync, realpathSync } from 'node:fs'
 import { createRequire } from 'node:module'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { renderDocumentInWorker } from './renderInWorker.js'
 
-const require = createRequire(import.meta.url)
-
 function resolvedPdfRendererPath(): string {
+  // Filesystem first: package is ESM-only (no exports.main), so createRequire fails,
+  // and Vitest can return empty from import.meta.resolve even when Node resolves fine.
+  const fromCwd = join(process.cwd(), 'node_modules', '@docengine', 'pdf-renderer')
+  if (existsSync(join(fromCwd, 'package.json'))) {
+    try {
+      return realpathSync(fromCwd)
+    } catch {
+      return fromCwd
+    }
+  }
   try {
-    return require.resolve('@docengine/pdf-renderer')
+    const resolved = import.meta.resolve('@docengine/pdf-renderer')
+    if (typeof resolved === 'string' && resolved) {
+      return resolved.startsWith('file:') ? fileURLToPath(resolved) : resolved
+    }
+  } catch {
+    // fall through
+  }
+  try {
+    return createRequire(import.meta.url).resolve('@docengine/pdf-renderer')
   } catch {
     return ''
   }

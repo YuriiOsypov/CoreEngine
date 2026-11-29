@@ -19,7 +19,7 @@ Vulnerability reporting: [`SECURITY.md`](../SECURITY.md). Support: [`SUPPORT.md`
 | Goal | Configure |
 |------|-----------|
 | Rep sees only own Accounts / Opportunities | Owner row security **on** for those objects; Rep has Read/Update (no View all) |
-| Manager sees everyone’s book / reassigns a leaver’s rows | Same objects; Manager gets **View all** + **Modify all**, then **Change Owner** **per record** (no bulk “move all of user A” UI yet; no cascade to children on parent reassignment) |
+| Manager sees everyone’s book / reassigns a leaver’s rows | Same objects; Manager gets **View all** + **Modify all**, then **Change Owner** per record (cascades `inheritOwnerFrom` children). Admin: Setup → Users → **Transfer records** for bulk leaver handoff |
 | Recipient can open Messages sent to them | Owner RLS on `message` + **Also grant read if** → `to_user` (Sales pack seeds this) |
 | Peer queue (all Sales Reps read each other’s rows) | **Also grant read if same role as owner** on that object (coarser than future Teams) |
 | Hide salary / cost from most roles | Mark field Restricted/Confidential; grant Sensitive read/edit only on trusted roles |
@@ -52,13 +52,14 @@ Vulnerability reporting: [`SECURITY.md`](../SECURITY.md). Support: [`SUPPORT.md`
 - Opt-in per object so users without View/Modify all only reach rows they **own** (`owner_id`). Kernel default is **off**. The **Sales pack** turns it **on** for `account`, `contact`, `opportunity`, `message`, and `opportunity_item`.
 - **Enable:** Setup → Entity parameters → **Owner row security**, or `backendConfig.rowLevelSecurity = "owner"` in pack JSON.
 - Optional **Inherit owner from parent** (`backendConfig.inheritOwnerFrom`) copies parent `owner_id` on create after the caller can **read** that parent (owner RLS / View all). The parent FK is **immutable on update**. **Created By** (`user_created`) stays the creating actor.
-- **Change Owner:** record action + `updateRecord` with `owner_id` (one row). Allowed for **Modify all** / admin / system, and for the **current owner**. The new id must be an **active** `app_users` row (`is_active`, `backend_user_id` or id); typos and deactivated users are rejected. Unauthorized reassignment returns **Permission denied** (it is not dropped). Activity/revision audit includes the new `owner_id`. **`inheritOwnerFrom` copies parent owner on create only** — changing a parent’s owner does **not** cascade to existing children. There is **no** bulk “reassign all of user A’s records” list/admin action yet; for a leaver, reassign each row (or script `updateRecord` / MCP) before or after deactivating the user. Managers with Modify all are not limited to “edit others’ fields while leaving ownership stranded.”
+- **Change Owner:** record action + `updateRecord` with `owner_id` (one row). Allowed for **Modify all** / admin / system, and for the **current owner**. The new id must be an **active** `app_users` row (`is_active`, `backend_user_id` or id); typos and deactivated users are rejected. Unauthorized reassignment returns **Permission denied** (it is not dropped). Activity/revision audit includes the new `owner_id`. **`inheritOwnerFrom`** copies parent owner on **create**, and parent Change Owner **cascades** to existing children that inherit from that parent (recursive). **Bulk leaver transfer:** Setup → Users → Transfer records (admin GraphQL `transferOwnedRecords`) moves all owner-secured rows from a user (may be inactive) to an active user; parent updates cascade children. Teams / manual sharing remain later — this is the SMB handoff path ahead of those.
+- Managers with Modify all are not limited to “edit others’ fields while leaving ownership stranded.”
 - **Also grant read if** (`rowLevelReadAlsoIf`): UUID/M2O → Users fields (e.g. Message `to_user`). Matching users may **read**; update/delete stay owner-only.
 - **Also grant read if same role as owner** (`rowLevelReadAlsoIfSameRole`): peers with the owner’s app Role may **read**. Coarser than a future Teams object.
 - **Typical setup:** Reps = Read/Update (owner filter). Managers = same CRUD **plus View all** (and **Modify all** if needed). Platform admins bypass.
 - **Enforced:** list, get-by-id, update, soft-delete, restore, aggregates, live rollups, M2O list search (Supabase/Hasura), file read/write on parent records, generateDocument source access. Directus applies owner filters on the queried object itself; nested/dotted filters that hop through an owner-secured related object are **refused** (Directus cannot AND a related-row owner predicate the way Supabase/Hasura M2O search can).
 - **Bypass:** admins; `SYSTEM_RECORD_ACCESS`; role **View all** / **Modify all** (still need Read / Update / Delete).
-- **Not yet:** Teams / membership subsets, manual share UI, role hierarchy, criteria sharing rules, or **bulk** Change Owner from the list. Role list filters/views are UX-only. Directus has no related-row owner filter implementation (fail closed instead).
+- **Not yet (after leaver transfer / cascade):** Teams / membership subsets, manual share UI, role hierarchy, criteria sharing rules, or list-selection bulk Change Owner. Role list filters/views are UX-only. Directus has no related-row owner filter implementation (fail closed instead).
 - **n8n / Activepieces / automation:** any active app user JWT works for record APIs. Seed helper defaults to non-admin **Integration**. With owner RLS on, creates stamp `owner_id` to that user.
 - **Tests:** `crm-bff/src/services/rowLevelSecurity.test.ts`, `fieldSecurity.test.ts`, `resolverAccessPolicy.test.ts`.
 
@@ -73,7 +74,7 @@ No open high-priority FLS/ACL gaps. Buyer notes:
 
 - **Record automations** — Setup → Automations are **trusted server policy** (like formulas/rollups). create/update/delete/open `setFields` apply after the caller passes object Update + owner RLS; caller FLS does not block automation keys. **`notify`** is toast-only. Automation definition changes go to `config_audits`.
 - **FLS cache** — Setup field/role writes call `clearFieldSecurityCache()` (DB epoch); peers reload on next request. In-memory TTL is a fallback only.
-- **Owner RLS “Not yet”** — Teams / membership subsets, manual share UI, role hierarchy, criteria sharing, bulk Change Owner (see Owner row security above). Directus related-row owner filters are fail-closed, not implemented.
+- **Owner RLS “Not yet”** — Teams / membership subsets, manual share UI, role hierarchy, criteria sharing (bulk leaver transfer + inherit-owner cascade are shipped; see Owner row security above). Directus related-row owner filters are fail-closed, not implemented.
 
 Keep Confidential data on objects with tight object ACL / owner RLS. Config history: GraphQL `configAudits` or DB `public.config_audits`.
 
@@ -89,13 +90,34 @@ Keep Confidential data on objects with tight object ACL / owner RLS. Config hist
 | **Presets / dashboards** | Non-admins see global + own-user / own-role presets; dashboards/panels scoped like layoutSettings (`role_id` null or matching role). |
 | **Object ACL** | Per-role CRUD matrix. Missing Read blocks the object on API paths. |
 | **Field tiers** | Sensitivity `0` / `1` / `2` + per-role max read/edit. Production refuses to start if sensitivity columns are missing. |
-| **Owner row security** | Opt-in `owner_id` + optional read-share / same-role read. Managers: View all / Modify all. No Teams object yet. |
-| **Document render** | Worker thread + hard kill on timeout; V8 heap/stack `resourceLimits`; `DOC_RENDER_*` caps. Uses published `@docengine/pdf-renderer` (real PDF smoke lives in the DocEngine package / local `crm-bff` `npm run test:docengine-render`). |
+| **Owner row security** | Opt-in `owner_id` + optional read-share / same-role read. Managers: View all / Modify all. Bulk leaver transfer + inherit-owner cascade. No Teams object yet. |
+| **Document render** | Worker thread + hard kill on timeout; V8 heap/stack `resourceLimits`; `DOC_RENDER_*` caps. Uses published `@docengine/pdf-renderer`; CoreEngine CI runs `crm-bff` `npm run test:docengine-render` against the lockfile pin. |
 | **Hasura / Directus** | Optional record backends — keep admin consoles / secrets off public networks. Clients talk to the BFF only. Directus: nested/dotted filters through owner-secured related objects are refused (no related-row owner filter). Prefer Supabase/Hasura when owner RLS + relation filters are required. |
-| **Scheduler** | In-process with **Postgres advisory locks** per task + Message **SKIP LOCKED** claim. Prefer **one** BFF with `TASK_SCHEDULER_ENABLED=true`; disable on replicas. Durable multi-instance queue (pg-boss / Graphile Worker) is planned. |
-| **External Flows** | Setup → External Flows (`app_flow_triggers`). Outbound HTTP uses SSRF guards + `FLOWS_HTTP_ALLOWED_HOSTS` (and configured n8n/Activepieces bases) for private targets; loopback hard-blocked in production unless explicitly allowed. Custom-URL auth secrets are AES-GCM sealed at rest (`FLOWS_SECRET_ENCRYPTION_KEY` or derived from `AUTH_JWT_SECRET`); admin list redacts them. Failed-run / notify text strips absolute URLs and credential-like substrings. Shared n8n/Activepieces webhook secrets stay in env, not in trigger rows. `FLOWS_TRIGGER_REQUIRE_AUTH=false` refused in production. |
+| **Scheduler** | In-process with **Postgres advisory locks** per task + Message **SKIP LOCKED** claim (lease + provider idempotency key; past-lease → `manual_review`, no auto-resend). Prefer **one** BFF with `TASK_SCHEDULER_ENABLED=true`; disable on replicas. Durable multi-instance queue (pg-boss / Graphile Worker) is planned. |
+| **External Flows** | Setup → External Flows (`app_flow_triggers`). Outbound HTTP: resolve host before connect, block private/link-local/metadata IPs (private waived only via `FLOWS_HTTP_ALLOWED_HOSTS` / configured n8n·Activepieces bases), pin DNS at connect, **do not follow redirects**. Custom-URL auth secrets AES-GCM sealed at rest (`FLOWS_SECRET_ENCRYPTION_KEY` or derived from `AUTH_JWT_SECRET`) — see key rotation below. Admin list redacts secrets. Failed-run / notify text strips URLs and credential-like substrings. Shared n8n/Activepieces webhook secrets stay in env. `FLOWS_TRIGGER_REQUIRE_AUTH=false` refused in production. |
 | **CORS** | Explicit origin allowlist; `CORS_ORIGIN=*` ignored / refused in production. |
 | **TLS & rate limiting** | Terminate TLS at the reverse proxy. Login uses per-IP and per-IP+email failure windows. |
 | **Bootstrap** | Weak bootstrap admin passwords refused unless `ALLOW_INSECURE_BOOTSTRAP=true`. |
 | **n8n / Activepieces automation user** | Any active app user JWT; seed helper defaults to non-admin Integration. |
-| **MCP (`/api/v1/mcp`)** | Off unless `MCP_HTTP_ENABLED=true`. Bearer CoreEngine JWT only (SSO-only: copy token after UI OIDC session — see [`mcp.md`](./mcp.md)). Admin tools → `requireAdminAccess`; schema/layout writes need `MCP_SCHEMA_WRITE_ENABLED=true` (default off). Record tools → same facade FLS/RLS as GraphQL. Per-user rate limit + `query_records` row cap. `inspect_flow_logs` admin-only, omits request bodies. `confirm: true` is **not** human approval. Audits use `MCP …` / `mcp:…` comments. |
+| **MCP (`/api/v1/mcp`)** | Off unless `MCP_HTTP_ENABLED=true`. Opaque `ce_mcp_…` credentials only (default scope **read**; see [`mcp.md`](./mcp.md)). Admin tools → `requireAdminAccess`; schema/layout writes need `MCP_SCHEMA_WRITE_ENABLED=true` (default off) and queue for Setup → MCP approval. `retry_message` also queues; **`create_record` / `update_record` run immediately** with `write` (no pending approval). Prefer read-only tokens; untrusted inbound message text + write in the same session is a prompt-injection risk. Record tools → same facade FLS/RLS as GraphQL. Per-user **in-process** rate limit (one BFF, or accept N× across replicas) + `query_records` row cap. `inspect_flow_logs` admin-only, omits request bodies. Model/`confirm` is **not** human approval. Audits use `MCP …` / `mcp:…` comments. |
+
+## External Flows secret key rotation
+
+Custom-URL auth on Setup → External Flows is sealed with **AES-256-GCM** (`flowv1:` blobs in `app_flow_triggers`). Prefer a dedicated **`FLOWS_SECRET_ENCRYPTION_KEY`** in production (raw/base64 **32-byte** key, or any passphrase hashed with SHA-256). If unset, the seal key is derived from `AUTH_JWT_SECRET` — rotating the JWT secret then makes existing seals unreadable.
+
+**Rotate `FLOWS_SECRET_ENCRYPTION_KEY`:**
+
+1. Keep the **old** key available (do not delete it from secrets manager yet).
+2. In Setup → External Flows, open each custom-URL trigger that has auth, **re-enter** the secret (or toggle auth off/on and paste again), and **Save** so the row is sealed with the **new** key. There is no bulk re-seal migration.
+3. Deploy the BFF with only the new `FLOWS_SECRET_ENCRYPTION_KEY`.
+4. Smoke a flow dispatch. If a seal was skipped, `openFlowSecret` returns empty and the outbound call goes out without that auth header — treat as misconfiguration, not a silent fallback to plaintext after `flowv1:`.
+
+**If you only rotate `AUTH_JWT_SECRET`** and never set `FLOWS_SECRET_ENCRYPTION_KEY`, reseal every custom-URL secret the same way (or set a dedicated flows key first, reseal once, then rotate JWT freely).
+
+Generate a dedicated key example:
+
+```bash
+openssl rand -base64 32
+```
+
+Put the value in `.env` as `FLOWS_SECRET_ENCRYPTION_KEY=…` and restart the BFF.

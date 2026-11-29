@@ -8,7 +8,7 @@ Active product/ops docs belong here.
 - [Security model](./security.md) — auth, ACL, FLS, owner RLS, deployment checklist
 - [Compliance posture](./compliance-posture.md) — audit / retention / encryption (not a GDPR/HIPAA certification)
 - [MCP server](./mcp.md) — Claude/Cursor tools (`/api/v1/mcp`); default read scope; retry/schema approvals vs immediate record writes; prompt-injection warning; in-process rate limit
-- [Environment snapshot](./environment-snapshot.md) — BFF snapshot API + sibling `coreEngine-env` tool
+- [Environment manager](./environment-snapshot.md) — sandbox ↔ production snapshot API + sibling `coreEngine-env` (seed / diff / config-only deploy)
 - [Setup & development](./setup.md) — Docker, local npm, env, scripts, CI |
 - [OIDC SSO](./oidc-sso.md) — external IdP (Keycloak, Auth0, Entra, …)
 - [n8n ↔ BFF flows](./n8n-bff-flows.md) — webhook trigger + GraphQL write-back (`target=n8n` → `/webhook/ce-{key}`; `target=activepieces` → `/api/v1/webhooks/{flowId}`)

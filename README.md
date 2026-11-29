@@ -14,11 +14,16 @@ CoreEngine separates your **Control Plane** (schema registry, role-scoped layout
 
 **License:** MIT ([`LICENSE`](LICENSE)). Other components: [`THIRD_PARTY.md`](THIRD_PARTY.md). Support: [`SUPPORT.md`](SUPPORT.md) (community, no SLA). Vulnerabilities: [`SECURITY.md`](SECURITY.md).
 
-**Project status:** early-stage, aimed at **SMB / mid-market** (tens to a few hundred users). No sharing hierarchies, **no SAML/SCIM**, no AppExchange-depth automation, **no built-in durable workflow queue**. Owner row security + View/Modify all + **Change Owner** (per record; **no** bulk leaver transfer or child-owner cascade yet) cover “my rows / manager sees all”; multi-step retries live in **Activepieces (MIT)**, **n8n**, or a custom webhook via Setup → External Flows. Platform Setup → Tasks uses a **Postgres advisory lock** per job; Message outbox claims rows with **`FOR UPDATE SKIP LOCKED`** (see [`docs/features.md`](docs/features.md) — stock send templates can still double-deliver on crash-before-Mark-sent). Interactive DocEngine comes from npm `@docengine/*` — see below.
+**Audience:** early-stage, **SMB / mid-market** (tens to a few hundred users). Developers and architects building schema-driven internal tools; implementers who want Setup + packs + documents, with optional engineer-owned blocks.
 
-**For:** developers and architects building schema-driven internal tools; implementers who want Setup + packs + documents, with optional engineer-owned blocks.
+### Limitations
 
-**Not trying to be:** Twenty-style SDK CRM, Retool canvases, inbox/calendar CRM, full ERP accounting (see Frappe note), enterprise sharing hierarchies / SAML/SCIM, in-product AI agents, or a mature multi-tenant SaaS community yet.
+- No Teams / sharing hierarchies, **no SAML/SCIM**, no AppExchange-depth automation, **no in-product AI agents**
+- No built-in durable workflow queue — use **Activepieces (MIT)**, **n8n**, or Setup → External Flows (see [`docs/features.md`](docs/features.md))
+- Owner RLS covers “my rows / manager sees all” (Change Owner, bulk leaver transfer, inherit-owner cascade); Teams / manual share still later
+- Scheduler / Message outbox: prefer one BFF process; details in [`docs/features.md`](docs/features.md)
+
+**Not trying to be:** Twenty-style SDK CRM, Retool canvases, inbox/calendar CRM, full ERP accounting (see Frappe note), enterprise sharing hierarchies / SAML/SCIM, or a mature multi-tenant SaaS community yet.
 
 ### Quick comparison
 
@@ -28,14 +33,14 @@ CoreEngine separates your **Control Plane** (schema registry, role-scoped layout
 |------|------------|----------|--------|--------|------------|
 | Custom objects + relationships | Strong | Excellent | Strong | Query existing data | Excellent |
 | Role layouts, list filters, object CRUD, field-level tiers | Strong (UX + BFF); owner RLS + View/Modify all; no manual share yet | Strong | Strong object ACL | Build separate UIs | Excellent |
-| Owner / row-level access | Opt-in owner RLS + View/Modify all + per-record Change Owner (bulk leaver reassign / cascade still open) | Record / sharing rules | Org plan: row-level; free self-host: field-level roles | App logic | Sharing rules / teams / hierarchy |
+| Owner / row-level access | Opt-in owner RLS + View/Modify all + Change Owner + bulk leaver transfer + inherit-owner cascade (Teams / sharing later) | Record / sharing rules | Org plan: row-level; free self-host: field-level roles | App logic | Sharing rules / teams / hierarchy |
 | SSO (OIDC) / MFA | OIDC via external IdP; MFA on IdP; no SAML/SCIM | Auth plugins / IdP | OIDC/SAML SSO on **Organization** plan (cloud *and* self-hosted) | Product-dependent | Full |
 | CRM pipeline | Sales starter pack | Build / plugins | Strong | Build it | Excellent |
 | Campaign → promo pricing | Built-in | Build it | Custom objects | Build it | Custom / AppExchange |
 | Resource scheduling | Built-in | Plugins / build | Limited | Build it | Service Cloud / custom |
 | Projects (board / Gantt) | Built-in | Plugins / build | Limited | Build it | Custom / AppExchange |
-| Document generation (PDF/HTML) | UI DocEngine + server generate (pinned `@docengine/*`; PDF smoke in DocEngine CI) | Plugins / build | Limited | Build it | Good |
-| Durable multi-step workflows | No in-app queue — **[Activepieces](https://www.activepieces.com/)** (**MIT**), **n8n** (Sustainable Use), or custom webhook via Setup → External Flows. Tasks: advisory lock; Message claim: `SKIP LOCKED` (reclaim can still double-send with stock templates) | Built-in | Built-in + AI | Built-in | Flow + Apex |
+| Document generation (PDF/HTML) | UI DocEngine + server generate (pinned `@docengine/*`; CoreEngine CI render smoke on pin) | Plugins / build | Limited | Build it | Good |
+| Durable multi-step workflows | No in-app queue — **[Activepieces](https://www.activepieces.com/)** (**MIT**), **n8n** (Sustainable Use), or custom webhook via Setup → External Flows. Tasks: advisory lock; Message claim: `SKIP LOCKED` + lease → **manual_review** (no auto-resend) | Built-in | Built-in + AI | Built-in | Flow + Apex |
 | AI / MCP assistants | Opt-in BFF **MCP** ([`docs/mcp.md`](docs/mcp.md)): Setup → MCP `ce_mcp_…` (default **read**); human approval for retry/schema writes — ordinary `create`/`update` run immediately with `write`; same ACL/FLS as GraphQL; **no** in-product AI agents | Built-in MCP server + AI Employees plugins | In-product AI agents | Retool AI | Agentforce (Einstein brand still on some predictive features) |
 | Config as code (packs in git) | Yes | Partial | Yes (SDK) | App source | Metadata / DX |
 | Community / product maturity | Early-stage | Established OSS | Growing OSS CRM | Mature commercial | Mature enterprise |
@@ -75,6 +80,25 @@ What each starter includes, compliance posture for Clinic/Pricing, vertical matr
 
 ---
 
+## Environment manager (sandbox ↔ production)
+
+Git packs are for cold starts. Day-to-day promote uses two databases and the sibling **[`coreEngine-env`](../coreEngine-env)** tool:
+
+1. **Seed sandbox** — copy production configuration (DDL, permissions, automations, tasks, layouts, reports, document templates). Optionally copy selected business objects (e.g. `item_group`, `variant`, `item`) with FK remap.
+2. **Change in sandbox** — edit Setup as usual. With `APP_ENV=sandbox`, the header shows an inline Sandbox label next to the app name.
+3. **Diff & deploy** — compare by stable keys; deploy the **whole configuration** snapshot back to production. **No business-row writes** on deploy. Blocked when `schema_migrations` lists differ (`registry:migrate` first).
+
+BFF endpoints and apply order: [`docs/environment-snapshot.md`](docs/environment-snapshot.md). Quick start for the tool:
+
+```bash
+cd ../coreEngine-env
+cp .env.example .env   # PRODUCTION_URL, SANDBOX_URL, admin tokens or login
+npm install
+npm run ui             # http://127.0.0.1:4100
+```
+
+---
+
 ## Documentation
 
 | Doc | Contents |
@@ -90,7 +114,7 @@ What each starter includes, compliance posture for Clinic/Pricing, vertical matr
 | [`docs/activepieces/README.md`](docs/activepieces/README.md) | Activepieces (MIT) — minimal Compose (`restart: always`); headless seed `registry:seed-activepieces-flows` (CE JWT + project variables; no Platform API keys) |
 | [`docs/n8n-bff-flows.md`](docs/n8n-bff-flows.md) | Setup → External Flows + GraphQL write-back (n8n / Activepieces) |
 | [`docs/mcp.md`](docs/mcp.md) | Opt-in BFF MCP: `ce_mcp_…` (default read), which writes need approval, prompt-injection warning, FLS, HTTPS, in-process rate limit |
-| [`docs/environment-snapshot.md`](docs/environment-snapshot.md) | Config snapshot API + sibling `coreEngine-env` (sandbox seed / diff / config-only deploy) |
+| [`docs/environment-snapshot.md`](docs/environment-snapshot.md) | Environment manager: snapshot API, `APP_ENV=sandbox`, sibling `coreEngine-env` (seed / diff / config-only deploy) |
 | [`docs/upgrading.md`](docs/upgrading.md) | Pull → migrate → rebuild |
 | [`docs/backup-restore.md`](docs/backup-restore.md) | Postgres dump / restore |
 | [`docs/generate-document-api.md`](docs/generate-document-api.md) | Automation `generateDocument` |
@@ -99,14 +123,7 @@ What each starter includes, compliance posture for Clinic/Pricing, vertical matr
 | [`supabase/domains/sales/README.md`](supabase/domains/sales/README.md) | Sales pack (CRM + messaging) |
 | [`crm-bff/README.md`](crm-bff/README.md) | GraphQL / REST BFF |
 
-**DocEngine** ([product](https://docengine.pro/) · [docs](https://docengine.pro/docs)): structured documents from interactive editor to HTML/PDF — Design → Fill → Preview → Export on one model; keep template (`kind: "template"`) separate from values (`kind: "field"`). Ships as npm `@docengine/editor`, `@docengine/engine`, `@docengine/pdf-renderer`, `@docengine/field-date` at **0.0.107** (MIT source: [YuriiOsypov/docEngine](https://github.com/YuriiOsypov/docEngine)). Links: [editor](https://www.npmjs.com/package/@docengine/editor) · [engine](https://www.npmjs.com/package/@docengine/engine) · [pdf-renderer](https://www.npmjs.com/package/@docengine/pdf-renderer) · [field-date](https://www.npmjs.com/package/@docengine/field-date). CoreEngine CI covers **no `file:` pins** (`npm run assert:no-file-deps`), BFF / app unit tests, and `npm run build` with **`npm ci`** (lockfile enforced). Real PDF smoke lives in the DocEngine package (or locally: `crm-bff` `npm run test:docengine-render`). Stubs under `ci/stubs/` are **opt-in only** (`workflow_dispatch` → Use DocEngine stubs, or `DOCENGINE_ALLOW_STUBS=true`); a missing pin or registry blip fails the job instead of silently stubbing. Maintainers iterating on DocEngine next to this repo: `npm run docengine:use-local` (sibling `../docEngine`), then `npm run docengine:use-npm` before committing. Publish checklist: [docEngine/docs/PUBLISH.md](https://github.com/YuriiOsypov/docEngine/blob/main/docs/PUBLISH.md).
-
-**External Flows** (Setup → External Flows): outbound HTTP to n8n / Activepieces / custom webhooks with host allowlisting (`FLOWS_HTTP_ALLOWED_HOSTS`), AES-GCM sealed custom-URL auth secrets, and URL/token redaction in failed-run records — see [`docs/security.md`](docs/security.md).
-
-**MCP** (`MCP_HTTP_ENABLED=true`, [`docs/mcp.md`](docs/mcp.md)):
-
-- **Credentials:** **Setup → MCP** issues opaque `ce_mcp_…` tokens (shown once). Default scope is **`read`**; optional `write` / `schema`. `/api/v1/mcp` accepts those only — never the browser web session.
-- **Approvals:** `retry_message` and schema/layout writes enqueue for human Approve/Reject on the same page (a model boolean is not approval). Schema enqueue also needs `MCP_SCHEMA_WRITE_ENABLED`. Ordinary **`create_record` / `update_record` do not** — they run immediately when the credential has `write` (object ACL still applies). Prefer read-only tokens; grant `write` only when an admin consciously opts in.
-- **Prompt injection:** Sales (and similar) packs store **untrusted** inbound email/message bodies. An agent with a `write` token that reads that text in the same session can be steered into record writes. Keep inbox inspection on **read** credentials, or separate read vs write sessions — see [`docs/mcp.md`](docs/mcp.md#prompt-injection--untrusted-record-text).
-- **FLS:** record tools use the GraphQL facade (dotted filters/sorts, related search, redaction); covered by MCP FLS tests and `node scripts/audit-backend.mjs` (discovers `/api/v1/mcp`).
-- **Transport / limits:** local `http://127.0.0.1` is fine; remote endpoints must be HTTPS. Rate limit is **in-process per BFF instance** — run **one** BFF for MCP (or accept ~N× the limit across N replicas) until a shared/Postgres-backed counter exists.
+**DocEngine:** [docengine.pro](https://docengine.pro/) · [docs](https://docengine.pro/docs) · pins / CI notes in [`docs/generate-document-api.md`](docs/generate-document-api.md).  
+**External Flows:** [`docs/n8n-bff-flows.md`](docs/n8n-bff-flows.md) · SSRF / secret key rotation in [`docs/security.md`](docs/security.md).  
+**MCP:** [`docs/mcp.md`](docs/mcp.md).  
+**Environment manager:** [`docs/environment-snapshot.md`](docs/environment-snapshot.md) · sibling [`coreEngine-env`](../coreEngine-env) (`npm run ui`).

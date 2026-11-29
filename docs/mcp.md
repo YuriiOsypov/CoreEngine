@@ -48,11 +48,24 @@ OIDC IdP access tokens via JWKS are **not** accepted. See [oidc-sso.md](./oidc-s
 
 | Scope | Tools |
 |-------|--------|
-| `read` | list/inspect/export/validate, `query_records`, `inspect_flow_logs` |
+| `read` (default) | list/inspect/export/validate, `query_records`, `inspect_flow_logs` |
 | `write` | `create_record`, `update_record`, `retry_message` (+ read) |
 | `schema` | `upsert_object_schema`, `update_role_layout` (+ write/read) |
 
-`schema` tools also require `MCP_SCHEMA_WRITE_ENABLED=true`. That env flag is **coarse** (all admins with a `schema`-scoped credential) — fine for a pilot; prefer short TTL + least privilege until per-user server-side approval exists.
+**Default is `read`.** Issue write/schema only when an admin consciously opts in. Prefer short TTL + least privilege.
+
+`schema` tools also require `MCP_SCHEMA_WRITE_ENABLED=true`. That env flag is **coarse** (all admins with a `schema`-scoped credential) — fine for a pilot.
+
+**What needs human approval today**
+
+| Tool | Runs immediately? | Queued for Setup → MCP Approve/Reject? |
+|------|-------------------|----------------------------------------|
+| `query_records` / other read tools | Yes | No |
+| `create_record` / `update_record` | **Yes** (with `write` scope + object ACL) | **No** |
+| `retry_message` | No | Yes (`write` scope) |
+| `upsert_object_schema` / `update_role_layout` | No | Yes (`schema` + `MCP_SCHEMA_WRITE_ENABLED`) |
+
+Ordinary record writes are **not** gated by pending approval. Treat a `write`-scoped credential as able to mutate any object the underlying user can Update/Create.
 
 ### Local login helper script
 
@@ -102,8 +115,8 @@ For a remote BFF use `https://…` only. Never put MCP tokens in tickets, chats,
 | Tool | Purpose |
 |------|---------|
 | `query_records` | List / get records (facade FLS; row cap `MCP_QUERY_MAX_LIMIT`) |
-| `create_record` | Create record |
-| `update_record` | Patch fields; `owner_id` = Change Owner |
+| `create_record` | Create record — **runs immediately** (`write`; **not** pending approval) |
+| `update_record` | Patch fields; `owner_id` = Change Owner — **runs immediately** (`write`; **not** pending approval) |
 | `retry_message` | Request Message re-dispatch via External Flow — **queues for Setup → MCP approval** |
 
 **Roles:** tools that change Setup schema/layouts/packs/flow logs require **admin**. Record tools require any authenticated app user (object ACL still applies). There is no separate “operator” role — that word in older docs meant “authenticated user”.
@@ -124,11 +137,19 @@ That CLI uses the same builder as MCP. There is **no** MCP `apply_domain_pack` �
 
 Record tools call `findManyRecords` / `findOneRecord` / `createRecord` / `updateRecord` with `{ me }`. That runs `assertReadableQuery` (filters, sorts, dotted keys), owner RLS, and `redactRecordForMe` on results — the same stack as GraphQL. Covered by `crm-bff/src/mcp/tools/records.fls.test.ts` (dotted-key filters, restricted sorts, related search forwarding, redaction; aggregates/documents absent from the tool catalog). Run `node scripts/audit-backend.mjs` so `/api/v1/mcp` is discovered via `app.route` and classified (auth-only allowlisted). Aggregates / document payloads are **not** MCP tools.
 
+### Prompt injection / untrusted record text
+
+Inbound email and message bodies (Sales pack `incoming_message`, IMAP ingest, and similar) are **untrusted external text**. An MCP client that **reads** that content and holds a **`write`** credential in the **same session** can be steered by the email into `create_record` / `update_record` (those tools are not approval-gated). Mitigations:
+
+- Default credentials to **`read`**; grant `write` only when an admin opts in for a short TTL.
+- Do **not** inspect untrusted inbox/body fields with a write-scoped token in the same session — use a read-only credential (or a separate client profile) for that work.
+- Treat model/`confirm`-style flags as irrelevant; only Setup → MCP Approve/Reject is human approval, and today that covers `retry_message` + schema tools only.
+
 ### Human approval (pending actions)
 
 `retry_message`, `upsert_object_schema`, and `update_role_layout` **do not run immediately**. They insert a row into `app_mcp_pending_actions` and return `{ status: "pending_approval", pendingActionId, … }`. A human admin must **Approve** or **Reject** under **Setup → MCP**. Approval re-checks ACL and executes as the **original requester** (not the approving admin).
 
-A model-set boolean is **not** approval. Prompt injection cannot bypass the UI decision.
+A model-set boolean is **not** approval. Prompt injection cannot bypass the UI decision for those queued tools — but it **can** still drive immediate `create_record` / `update_record` when `write` is granted (see above).
 
 Enqueue still requires:
 
@@ -148,7 +169,7 @@ Enqueue still requires:
 
 Each authenticated MCP HTTP request consumes a **per-user, in-process fixed window** (`MCP_RATE_LIMIT_PER_MIN`, default **120**/min). Over limit → **429** + `Retry-After`. `query_records` also caps `limit` at `MCP_QUERY_MAX_LIMIT` (default **50**).
 
-**Multi-instance:** the counter is not shared across BFF processes — *N* instances effectively allow about *N×* the configured limit until a shared store backs it. Plan capacity accordingly.
+**Multi-instance:** the counter lives in process memory and is **not** shared across BFF replicas — *N* instances effectively allow about *N×* the configured limit. Until a Postgres-backed (or other shared) counter exists, **run one BFF instance** for deployments that rely on this limit, or accept the multiplied ceiling and tighten `MCP_RATE_LIMIT_PER_MIN` accordingly.
 
 ### Audit attribution
 

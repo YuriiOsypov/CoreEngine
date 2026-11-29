@@ -16,11 +16,11 @@ Admin snapshot API (Bearer admin JWT):
 
 Apply order: DDL → permissions (real matrix) → record automations + scheduled-task definitions → UI layouts / navigation / dashboards → reports → document template heads.
 
-Set `APP_ENV=sandbox` on the sandbox BFF. `GET /health` returns `environment: "sandbox"` and the UI shows a non-closable banner. That flag is not stored in the snapshot.
+Set `APP_ENV=sandbox` on the sandbox BFF. `GET /health` returns `environment: "sandbox"` and the UI shows an **inline Sandbox label** in the top bar (next to the app name). That flag is not stored in the snapshot.
 
-## Sibling tool
+## Sibling tool (environment manager)
 
-[`../coreEngine-env`](../../coreEngine-env) holds both BFF URLs and tokens. It seeds the sandbox, diffs by stable keys, and deploys configuration only after the kernel lists match. It never opens Postgres.
+[`../coreEngine-env`](../../coreEngine-env) holds both BFF URLs and tokens. It seeds the sandbox, diffs by stable keys, and deploys configuration only after the kernel lists match. It never opens Postgres. Deploy never writes business records.
 
 ```bash
 cd ../coreEngine-env

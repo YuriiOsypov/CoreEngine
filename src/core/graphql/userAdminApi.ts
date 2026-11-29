@@ -150,6 +150,44 @@ const SET_APP_USER_PASSWORD = /* GraphQL */ `
   }
 `
 
+const TRANSFER_OWNED_RECORDS = /* GraphQL */ `
+  mutation TransferOwnedRecords(
+    $fromOwnerId: ID!
+    $toOwnerId: ID!
+    $entityApiNames: [String!]
+  ) {
+    transferOwnedRecords(
+      fromOwnerId: $fromOwnerId
+      toOwnerId: $toOwnerId
+      entityApiNames: $entityApiNames
+    ) {
+      fromOwnerId
+      toOwnerId
+      totalUpdated
+      totalSkipped
+      entities {
+        entityApiName
+        updatedCount
+        skippedCount
+      }
+    }
+  }
+`
+
+export interface TransferOwnedRecordsEntityResult {
+  entityApiName: string
+  updatedCount: number
+  skippedCount: number
+}
+
+export interface TransferOwnedRecordsResult {
+  fromOwnerId: string
+  toOwnerId: string
+  totalUpdated: number
+  totalSkipped: number
+  entities: TransferOwnedRecordsEntityResult[]
+}
+
 function ensureGraphQl(): void {
   if (!featureFlags.schemaFromGraphQL && !featureFlags.recordsFromGraphQL) {
     refuseLegacyFallback('userAdminApi')
@@ -243,6 +281,23 @@ export async function setAppUserPassword(
     { id, password },
   )
   return Boolean(data.setAppUserPassword)
+}
+
+/** Bulk leaver transfer — admin. fromOwnerId may be inactive; toOwnerId must be active. */
+export async function transferOwnedRecords(input: {
+  fromOwnerId: string
+  toOwnerId: string
+  entityApiNames?: string[] | null
+}): Promise<TransferOwnedRecordsResult> {
+  ensureGraphQl()
+  const data = await graphqlRequest<{
+    transferOwnedRecords: TransferOwnedRecordsResult
+  }>(TRANSFER_OWNED_RECORDS, {
+    fromOwnerId: input.fromOwnerId,
+    toOwnerId: input.toOwnerId,
+    entityApiNames: input.entityApiNames ?? null,
+  })
+  return data.transferOwnedRecords
 }
 
 export interface RolePermissionDto {

@@ -827,7 +827,7 @@ const messages = {
       description: 'Опис',
       params: 'Параметри (JSON)',
       paramsHint:
-        'generate_slots: { "range": "next_month" }. verify_database: { "entity": "optional" }. call_connection: { "connectionKey": "sync_promo_prices", "payload": {} }. maintain_recent_views: { "retentionDays": 90, "maxPerUserCollection": 200 }. dispatch_due_messages: { "connectionKey": "dispatch_outbound_message", "limit": 50, "staleMinutes": 15, "maxAttempts": 5 }. purge_archived_records: { "retentionDays": 90, "limitPerEntity": 500 }.',
+        'generate_slots: { "range": "next_month" }. verify_database: { "entity": "optional" }. call_connection: { "connectionKey": "sync_promo_prices", "payload": {} }. maintain_recent_views: { "retentionDays": 90, "maxPerUserCollection": 200 }. dispatch_due_messages: { "connectionKey": "dispatch_outbound_message", "limit": 50, "staleMinutes": 15, "maxAttempts": 5 } (просрочена оренда sending → manual_review). purge_archived_records: { "retentionDays": 90, "limitPerEntity": 500 }.',
       paramsObject: 'Параметри мають бути JSON-об’єктом.',
       paramsInvalid: 'Некоректний JSON параметрів.',
       columnName: 'Назва',
@@ -977,7 +977,7 @@ const messages = {
       inheritOwnerFrom: 'Успадковувати власника від батька',
       inheritOwnerFromNone: 'Немає (власник — автор)',
       inheritOwnerFromHint:
-        'Якщо задано, нові рядки копіюють Owner (owner_id) з пов’язаного батька (стиль master-detail). Created By лишається користувачем, який створив запис. Для дочірніх об’єктів, наприклад позицій можливості.',
+        'Якщо задано, нові рядки копіюють Owner (owner_id) з пов’язаного батька (стиль master-detail). Зміна власника батька також оновлює наявних дітей. Created By лишається користувачем, який створив запис. Для дочірніх об’єктів, наприклад позицій можливості.',
       rowLevelReadAlsoIf: 'Також дозволити читання якщо',
       rowLevelReadAlsoIfHint:
         'Користувачі, що збігаються з будь-яким вибраним M2O на Users (наприклад To user), можуть читати рядок нарівні з власником. Оновлення й видалення лишаються лише для власника. Типовий випадок: вхідні Message.',
