@@ -7,6 +7,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const {
   resolveRecordsStore,
   resolveOwnerReassignment,
+  assertInheritOwnerParentImmutable,
+  cascadeInheritedOwners,
   loadPromotedFields,
   resolveFieldAccess,
   assertOwnerAccessIfNeeded,
@@ -22,6 +24,8 @@ const {
 } = vi.hoisted(() => ({
   resolveRecordsStore: vi.fn(),
   resolveOwnerReassignment: vi.fn(),
+  assertInheritOwnerParentImmutable: vi.fn(),
+  cascadeInheritedOwners: vi.fn(),
   loadPromotedFields: vi.fn(),
   resolveFieldAccess: vi.fn(),
   assertOwnerAccessIfNeeded: vi.fn(),
@@ -54,8 +58,15 @@ vi.mock('../../services/ownerInheritance.js', async () => {
   return {
     ...actual,
     resolveOwnerReassignment,
+    // Unit test stays offline — real impl loads inheritOwnerFrom via Postgres.
+    assertInheritOwnerParentImmutable,
   }
 })
+vi.mock('../../services/ownerTransfer.js', () => ({
+  cascadeInheritedOwners,
+  transferOwnedRecords: vi.fn(),
+  listInheritOwnerChildLinks: vi.fn(async () => []),
+}))
 vi.mock('../../services/rowLevelSecurity.js', async () => {
   const actual = await vi.importActual<
     typeof import('../../services/rowLevelSecurity.js')
@@ -208,6 +219,8 @@ describe('updateRecord owner reassignment → audit after', () => {
   beforeEach(() => {
     resolveRecordsStore.mockReset()
     resolveOwnerReassignment.mockReset()
+    assertInheritOwnerParentImmutable.mockReset()
+    cascadeInheritedOwners.mockReset()
     loadPromotedFields.mockReset()
     resolveFieldAccess.mockReset()
     assertOwnerAccessIfNeeded.mockReset()
@@ -228,6 +241,8 @@ describe('updateRecord owner reassignment → audit after', () => {
     ])
     resolveFieldAccess.mockResolvedValue(null)
     assertOwnerAccessIfNeeded.mockResolvedValue(undefined)
+    assertInheritOwnerParentImmutable.mockResolvedValue(undefined)
+    cascadeInheritedOwners.mockResolvedValue(undefined)
     loadM2ORelations.mockResolvedValue([])
     loadM2ARelations.mockResolvedValue([])
     loadO2MRelations.mockResolvedValue([])
@@ -264,6 +279,14 @@ describe('updateRecord owner reassignment → audit after', () => {
     )
 
     expect(resolveOwnerReassignment).toHaveBeenCalled()
+    expect(assertInheritOwnerParentImmutable).toHaveBeenCalled()
+    expect(cascadeInheritedOwners).toHaveBeenCalledWith(
+      expect.objectContaining({
+        parentEntityApiName: 'account',
+        parentRecordId: 'rec-1',
+        newOwnerId: 'new-owner',
+      }),
+    )
     expect(update).toHaveBeenCalledWith(
       'account',
       'rec-1',
