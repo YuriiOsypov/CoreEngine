@@ -1,8 +1,8 @@
 blank_issues_enabled: true
 contact_links:
   - name: Security vulnerability
-    url: https://github.com/YuriOsipov/CoreEngine/security/advisories/new
+    url: https://github.com/YuriiOsypov/CoreEngine/security/advisories/new
     about: Report privately via SECURITY.md — do not file a public issue.
   - name: Support policy
-    url: https://github.com/YuriOsipov/CoreEngine/blob/main/SUPPORT.md
+    url: https://github.com/YuriiOsypov/CoreEngine/blob/main/SUPPORT.md
     about: What we support today (community best-effort, no SLA).
