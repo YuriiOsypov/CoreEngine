@@ -1,6 +1,6 @@
 # Upgrading an existing CoreEngine install
 
-Upgrades track **`main`** (or a release tag when one is published). There is no LTS channel yet — see [`SUPPORT.md`](../SUPPORT.md) and [`SECURITY.md`](../SECURITY.md).
+Upgrades track **`main`** (or a release tag when one is published). There is no LTS channel yet — see [`SUPPORT.md`](../SUPPORT.md) and [`SECURITY.md`](../SECURITY.md). Notable changes since the changelog was added are listed in [`CHANGELOG.md`](../CHANGELOG.md); older history is `git log` on `main`.
 
 ## What an upgrade is
 

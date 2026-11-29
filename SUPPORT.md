@@ -9,11 +9,13 @@ Community support only — **no paid SLA** and no dedicated support desk. Produc
 | **Security vulnerability** | Private only — see [`SECURITY.md`](SECURITY.md) (GitHub Security Advisories preferred). Do **not** open a public issue. |
 | **Bug / install failure** | [GitHub Issues](https://github.com/YuriiOsypov/CoreEngine/issues) — use the bug or install templates when present. |
 | **Question / design discussion** | GitHub Issues (label as question) until Discussions are enabled. |
+| **Code contribution** | [`CONTRIBUTING.md`](CONTRIBUTING.md). Conduct: [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md). |
 | **Commercial / custom work** | Contact the maintainer via the GitHub profile of [YuriiOsypov](https://github.com/YuriiOsypov). No committed response time. |
 
 ## What “supported” means today
 
 - Fixes land on the default branch (`main`).
+- Notable user-facing notes are collected in [`CHANGELOG.md`](CHANGELOG.md). There is **no published release** yet.
 - There is **no LTS channel** and no multi-version backport promise yet.
 - Upgrade by following [`docs/upgrading.md`](docs/upgrading.md) (pull → migrate → rebuild/restart).
 - Community answers are best-effort.

@@ -12,7 +12,7 @@ CoreEngine separates your **Control Plane** (schema registry, role-scoped layout
 - **Structured documents:** [DocEngine](https://docengine.pro/) interactive editor — typed fields, `$payload` Mapping, in-document fill, HTML preview, and PDF from one `EditorDocument` model (sections/tables grow with data; not fixed-coordinate pixel grids). List Document reports and selected-group tree reports ship from the same templates. See [docengine.pro/docs](https://docengine.pro/docs).
 - **Git-versioned domain packs:** Ship and version full vertical configurations as code (see [`docs/domain-packs.md`](docs/domain-packs.md) for starter packs including **Sales**, **Pricing**, **Clinic**, and **Documents**).
 
-**License:** MIT ([`LICENSE`](LICENSE)). Other components: [`THIRD_PARTY.md`](THIRD_PARTY.md). Support: [`SUPPORT.md`](SUPPORT.md) (community, no SLA). Vulnerabilities: [`SECURITY.md`](SECURITY.md).
+**License:** MIT ([`LICENSE`](LICENSE)). Other components: [`THIRD_PARTY.md`](THIRD_PARTY.md). Support: [`SUPPORT.md`](SUPPORT.md) (community, no SLA). Contributing: [`CONTRIBUTING.md`](CONTRIBUTING.md). Conduct: [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md). Changelog: [`CHANGELOG.md`](CHANGELOG.md) (no release tags yet; upgrades follow [`docs/upgrading.md`](docs/upgrading.md)). Vulnerabilities: [`SECURITY.md`](SECURITY.md).
 
 **Audience:** early-stage, **SMB / mid-market** (tens to a few hundred users). Developers and architects building schema-driven internal tools; implementers who want Setup + packs + documents, with optional engineer-owned blocks.
 
