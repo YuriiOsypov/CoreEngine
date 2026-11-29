@@ -82,7 +82,7 @@ What each starter includes, compliance posture for Clinic/Pricing, vertical matr
 
 ## Environment manager (sandbox ↔ production)
 
-Git packs are for cold starts. Day-to-day promote uses two databases and the sibling **[`coreEngine-env`](../coreEngine-env)** tool:
+Git packs are for cold starts. Day-to-day promote uses two databases and the sibling **[`coreEngine-env`](../coreEngine-env)** tool ([GitHub](https://github.com/YuriiOsypov/coreEngine-env)):
 
 1. **Seed sandbox** — copy production configuration (DDL, permissions, automations, tasks, layouts, reports, document templates). Optionally copy selected business objects (e.g. `item_group`, `variant`, `item`) with FK remap.
 2. **Change in sandbox** — edit Setup as usual. With `APP_ENV=sandbox`, the header shows an inline Sandbox label next to the app name.
