@@ -193,8 +193,6 @@ export type GraphQlAuthContext = {
   authorization: string | null
   /** Admin-only View as role (`X-Role-Preview`); applied to ACL / field security. */
   rolePreview: string | null
-  /** Session current region (`X-Region-Id`). */
-  regionId: string | null
   /** Client IP / forwarded key for public rate limits. */
   clientKey: string
 }
@@ -1022,6 +1020,7 @@ export const resolvers = {
       if (!previewRaw || !(me.adminAccess || me.roleAdminAccess)) {
         return {
           ...me,
+          accessAllRegions: Boolean(me.accessAllRegions),
           currentRegionId: me.currentRegionId ?? null,
           rolePreviewActorId: null,
         }
@@ -1030,12 +1029,14 @@ export const resolvers = {
         const previewed = await applyRolePreview(me, previewRaw)
         return {
           ...me,
+          accessAllRegions: Boolean(me.accessAllRegions),
           currentRegionId: me.currentRegionId ?? null,
           rolePreviewActorId: previewed.id ?? null,
         }
       } catch {
         return {
           ...me,
+          accessAllRegions: Boolean(me.accessAllRegions),
           currentRegionId: me.currentRegionId ?? null,
           rolePreviewActorId: null,
         }
@@ -1047,7 +1048,11 @@ export const resolvers = {
       __: unknown,
       ctx: GraphQlAuthContext,
     ) => {
+      // All-regions users (and Setup) may list active regions for pickers.
       const me = await requireAuthenticatedUser(ctx)
+      if (me.accessAllRegions) {
+        return (await listAppRegionsAdmin()).filter((region) => region.isActive)
+      }
       const ids = await listAvailableRegionIdsForMe(me)
       if (!ids.length) return []
       const regions = await listAppRegionsAdmin()
@@ -2161,6 +2166,7 @@ export const resolvers = {
           lastName?: string | null
           roleId?: string | null
           regionId?: string | null
+          accessAllRegions?: boolean | null
           password?: string | null
           isActive?: boolean | null
         }
@@ -2178,6 +2184,7 @@ export const resolvers = {
           email: args.input.email,
           roleId: args.input.roleId,
           regionId: args.input.regionId,
+          accessAllRegions: args.input.accessAllRegions,
           isActive: args.input.isActive,
           passwordSet: Boolean(args.input.password),
         },
@@ -2195,6 +2202,7 @@ export const resolvers = {
           lastName?: string | null
           roleId?: string | null
           regionId?: string | null
+          accessAllRegions?: boolean | null
           isActive?: boolean | null
         }
       },

@@ -364,6 +364,7 @@ export interface PostgresMeUser {
   roleAdminAccess: boolean
   canAuthorReports: boolean
   regionId: string | null
+  accessAllRegions: boolean
   mustChangePassword: boolean
 }
 
@@ -390,6 +391,7 @@ export async function postgresFetchMe(
     role_id: string | null
     role_name: string | null
     region_id: string | null
+    access_all_regions: boolean | null
     is_admin: boolean | null
     can_author_reports: boolean | null
     must_change_password: boolean | null
@@ -401,6 +403,7 @@ export async function postgresFetchMe(
             COALESCE(NULLIF(r.backend_role_id, ''), r.id::text) AS role_id,
             r.name AS role_name,
             u.region_id::text AS region_id,
+            COALESCE(u.access_all_regions, false) AS access_all_regions,
             COALESCE(r.is_admin, false) AS is_admin,
             COALESCE(r.can_author_reports, false) AS can_author_reports,
             COALESCE(c.must_change_password, false) AS must_change_password
@@ -434,6 +437,7 @@ export async function postgresFetchMe(
     roleAdminAccess: isAdmin,
     canAuthorReports: isAdmin || row.can_author_reports === true,
     regionId: row.region_id?.trim() || null,
+    accessAllRegions: row.access_all_regions === true,
     mustChangePassword: row.must_change_password === true,
   }
 }

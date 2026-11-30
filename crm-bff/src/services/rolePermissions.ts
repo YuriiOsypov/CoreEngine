@@ -594,7 +594,6 @@ export async function assertEntityPermission(
     | {
         authorization: string | null
         rolePreview?: string | null
-        regionId?: string | null
       }
     | undefined,
   entityApiName: string,
@@ -603,7 +602,7 @@ export async function assertEntityPermission(
 ): Promise<MeUser> {
   const me = await fetchMe({ authorization: ctx?.authorization ?? null })
   const effective = await applyRolePreview(me, ctx?.rolePreview)
-  const withRegion = await applyRegionContext(effective, ctx?.regionId)
+  const withRegion = await applyRegionContext(effective)
   return assertMeEntityPermission(withRegion, entityApiName, action, options)
 }
 

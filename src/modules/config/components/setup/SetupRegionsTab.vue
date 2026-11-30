@@ -159,7 +159,7 @@ onMounted(() => {
       :meta="
         t(
           'setup.regions.subtitle',
-          'Site / clinic partitions. Assign non-admin users a home region; use the header Region switcher for session context. Objects get system region_id automatically.',
+          'Site / clinic partitions. Assign each user a home region and/or Access all regions (audited). Objects get system region_id; access is fail-closed without a grant.',
         )
       "
     />

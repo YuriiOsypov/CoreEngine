@@ -1,6 +1,5 @@
 import { getAccessToken } from '@/core/auth/session'
 import { rolePreviewRequestHeaders } from '@/core/rolePreview'
-import { regionContextRequestHeaders } from '@/core/regionContext'
 
 const graphqlUrl =
   (import.meta.env.VITE_GRAPHQL_URL as string | undefined)?.replace(/\/$/, '') ||
@@ -23,7 +22,6 @@ export async function graphqlRequest<T>(
       Accept: 'application/json',
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...rolePreviewRequestHeaders(),
-      ...regionContextRequestHeaders(),
     },
     credentials: 'include',
     body: JSON.stringify({ query, variables }),

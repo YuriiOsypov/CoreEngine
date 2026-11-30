@@ -9,7 +9,6 @@ import {
   requireAuthenticatedUser,
 } from '../auth/accessGuards.js'
 import { rateLimitConsume } from '../auth/rateLimit.js'
-import { readRegionContextHeader } from '../auth/regionContext.js'
 import { actorIdFromMe, readRolePreviewHeader } from '../auth/rolePreview.js'
 import { mcpRateLimitPerMinute } from '../mcp/limits.js'
 import { createCoreEngineMcpServer } from '../mcp/server.js'
@@ -91,9 +90,6 @@ export async function registerMcpApi(app: FastifyInstance): Promise<void> {
       me = await requireAuthenticatedUser({
         authorization: authHeaderFromRequest(request),
         rolePreview: readRolePreviewHeader(
-          request.headers as Record<string, unknown>,
-        ),
-        regionId: readRegionContextHeader(
           request.headers as Record<string, unknown>,
         ),
       })

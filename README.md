@@ -21,7 +21,7 @@ CoreEngine separates your **Control Plane** (schema registry, role-scoped layout
 - **No** manual share UI, role hierarchy, team-based update/delete, multi-region membership per user, **no SAML/SCIM**, no AppExchange-depth automation, **no in-product AI agents**
 - No built-in durable workflow queue — use **Activepieces (MIT)**, **n8n**, or Setup → External Flows (see [`docs/features.md`](docs/features.md))
 - Owner RLS covers “my rows / manager sees all” (Change Owner, bulk leaver transfer, inherit-owner cascade) plus optional **same-role** and **same-team** peer **read** (`resolveReadPeerOwnerIds`). Update/delete stay owner-only unless View/Modify all (see [`docs/security.md`](docs/security.md), [`docs/features.md`](docs/features.md))
-- **Regions** (site / clinic partition): system `region_id` (Lookup → regions), header **Region** switcher (`X-Region-Id`), stamp/filter from session context — independent of Owner RLS. Admins switch any / all; non-admins use one home region (multi-region later)
+- **Regions** (site / clinic partition): system `region_id` (Lookup → regions) stamped/filtered from verified identity only — **Setup → Users** assigns a home region and/or explicit audited **Access all regions** (needed for cross-site lists/reports; **not** implied by Admin). Fail closed if neither is set. No header/UI region switcher (multi-region membership later). Independent of Owner RLS
 - Scheduler / Message outbox: prefer one BFF process; details in [`docs/features.md`](docs/features.md)
 
 **Not trying to be:** Twenty-style SDK CRM, Retool canvases, inbox/calendar CRM, full ERP accounting (see Frappe note), enterprise sharing hierarchies / SAML/SCIM, or a mature multi-tenant SaaS community yet.
@@ -34,7 +34,7 @@ CoreEngine separates your **Control Plane** (schema registry, role-scoped layout
 |------|------------|----------|--------|--------|------------|
 | Custom objects + relationships | Strong | Excellent | Strong | Query existing data | Excellent |
 | Role layouts, list filters, object CRUD, field-level tiers | Strong (UX + BFF); owner RLS + View/Modify all; Teams peer read + Regions; no manual share yet | Strong | Strong object ACL | Build separate UIs | Excellent |
-| Owner / row-level access | Opt-in owner RLS + View/Modify all + Change Owner + bulk leaver transfer + inherit-owner cascade + same-role / same-team peer read; Regions session context (`region_id` + header switcher) | Record / sharing rules | Org plan: row-level; free self-host: field-level roles | App logic | Sharing rules / teams / hierarchy |
+| Owner / row-level access | Opt-in owner RLS + View/Modify all + Change Owner + bulk leaver transfer + inherit-owner cascade + same-role / same-team peer read; Regions from DB identity (`region_id` / `access_all_regions`, fail closed) | Record / sharing rules | Org plan: row-level; free self-host: field-level roles | App logic | Sharing rules / teams / hierarchy |
 | SSO (OIDC) / MFA | OIDC via external IdP; MFA on IdP; no SAML/SCIM | Auth plugins / IdP | OIDC/SAML SSO on **Organization** plan (cloud *and* self-hosted) | Product-dependent | Full |
 | CRM pipeline | Sales starter pack | Build / plugins | Strong | Build it | Excellent |
 | Campaign → promo pricing | Built-in | Build it | Custom objects | Build it | Custom / AppExchange |
@@ -107,7 +107,7 @@ npm run ui             # http://127.0.0.1:4100
 | [`docs/features.md`](docs/features.md) | Capability overview, builders, automation, documents, packs |
 | [`docs/fields-and-search.md`](docs/fields-and-search.md) | String vs Text lengths; Indexed vs full-text (GIN) list search |
 | [`docs/domain-packs.md`](docs/domain-packs.md) | Vertical packs matrix, apply/export, building your own |
-| [`docs/security.md`](docs/security.md) | Auth, object ACL, field sensitivity, owner RLS, Teams peer read, Regions, Change Owner, deployment checklist |
+| [`docs/security.md`](docs/security.md) | Auth, object ACL, field sensitivity, owner RLS, Teams peer read, Regions (DB identity / access_all_regions, fail closed), Change Owner, deployment checklist |
 | [`docs/compliance-posture.md`](docs/compliance-posture.md) | Audit / retention / encryption expectations — **not** a GDPR/HIPAA certification |
 | [`docs/setup.md`](docs/setup.md) | Docker / local install, environment, scripts, CI |
 | [`docs/oidc-sso.md`](docs/oidc-sso.md) | External OIDC IdP (Keycloak, Auth0, Entra, …) |

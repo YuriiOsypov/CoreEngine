@@ -1,41 +1,20 @@
 /**
- * Session current region (`X-Region-Id`), independent of Owner RLS.
+ * Region scope from verified identity (`app_users`), never from the request.
  *
- * - Admins: any active region (not assigned on the user row).
- * - Non-admins (MVP): the single `app_users.region_id` when set.
- * - Multi-region membership (Teams-like) comes later.
+ * - access_all_regions: explicit audited grant — no region filter; create requires region_id.
+ * - else region_id (active): stamp/filter to that region.
+ * - else: deny on region-scoped entities (fail closed).
+ * Admins are not implicitly all-regions.
  */
 import { query } from '../db/pool.js'
 import type { MeUser } from '../adapters/usersAdapter.js'
-import { isAdminMe } from '../services/rowLevelSecurity.js'
 
-export const REGION_CONTEXT_HEADER = 'x-region-id'
+export type RegionScopeMode = 'deny' | 'scoped' | 'all'
 
-export function readRegionContextHeader(
-  headers: Record<string, unknown> | null | undefined,
-): string | null {
-  if (!headers) return null
-  const raw =
-    headers[REGION_CONTEXT_HEADER] ??
-    headers['X-Region-Id'] ??
-    headers['x-region-id']
-  if (typeof raw !== 'string') return null
-  const trimmed = raw.trim()
-  return trimmed || null
-}
-
-async function listActiveRegionIds(): Promise<string[]> {
-  try {
-    const rows = await query<{ id: string }>(
-      `SELECT id::text AS id
-       FROM public.app_regions
-       WHERE is_active = true
-       ORDER BY name ASC`,
-    )
-    return rows.map((row) => String(row.id || '').trim()).filter(Boolean)
-  } catch {
-    return []
-  }
+export type RegionScope = {
+  mode: RegionScopeMode
+  /** Present only when mode === 'scoped'. */
+  regionId: string | null
 }
 
 async function regionIsActive(regionId: string): Promise<boolean> {
@@ -50,47 +29,59 @@ async function regionIsActive(regionId: string): Promise<boolean> {
 }
 
 /**
- * Regions the caller may select as current context.
- * Admins: all active. Others: assigned region only (MVP).
+ * Resolve region scope from DB-backed me fields only.
  */
+export async function resolveRegionScope(
+  me: MeUser | null | undefined,
+): Promise<RegionScope> {
+  if (!me) return { mode: 'deny', regionId: null }
+  if (me.accessAllRegions === true) {
+    return { mode: 'all', regionId: null }
+  }
+  const assigned =
+    typeof me.regionId === 'string' ? me.regionId.trim() : ''
+  if (!assigned) return { mode: 'deny', regionId: null }
+  if (!(await regionIsActive(assigned))) {
+    return { mode: 'deny', regionId: null }
+  }
+  return { mode: 'scoped', regionId: assigned }
+}
+
+/**
+ * Attach currentRegionId from DB home region (scoped only).
+ * Does not accept request-supplied region ids.
+ */
+export async function applyRegionContext(me: MeUser): Promise<MeUser> {
+  const scope = await resolveRegionScope(me)
+  return {
+    ...me,
+    currentRegionId: scope.mode === 'scoped' ? scope.regionId : null,
+  }
+}
+
+/** Regions the caller may use when setting region_id (all-regions grant). */
+export async function listActiveRegionIds(): Promise<string[]> {
+  try {
+    const rows = await query<{ id: string }>(
+      `SELECT id::text AS id
+       FROM public.app_regions
+       WHERE is_active = true
+       ORDER BY name ASC`,
+    )
+    return rows.map((row) => String(row.id || '').trim()).filter(Boolean)
+  } catch {
+    return []
+  }
+}
+
+/** @deprecated Prefer listActiveRegionIds + accessAllRegions; kept for Setup pickers. */
 export async function listAvailableRegionIdsForMe(
   me: MeUser,
 ): Promise<string[]> {
-  if (isAdminMe(me)) return listActiveRegionIds()
+  if (me.accessAllRegions) return listActiveRegionIds()
   const assigned =
     typeof me.regionId === 'string' ? me.regionId.trim() : ''
   if (!assigned) return []
   if (await regionIsActive(assigned)) return [assigned]
   return []
-}
-
-/**
- * Resolve effective current region for stamp / filter.
- * Invalid / unauthorized header values are ignored (fall back to assigned).
- */
-export async function resolveCurrentRegionId(
-  me: MeUser,
-  requestedRegionId: string | null | undefined,
-): Promise<string | null> {
-  const available = await listAvailableRegionIdsForMe(me)
-  if (!available.length) return null
-
-  const requested =
-    typeof requestedRegionId === 'string' ? requestedRegionId.trim() : ''
-  if (requested && available.includes(requested)) return requested
-
-  // Non-admin: default to their assigned region.
-  if (!isAdminMe(me)) return available[0] ?? null
-
-  // Admin: no default — must pick a context (or work without region filter).
-  return null
-}
-
-/** Attach resolved currentRegionId onto me for the request. */
-export async function applyRegionContext(
-  me: MeUser,
-  requestedRegionId: string | null | undefined,
-): Promise<MeUser> {
-  const currentRegionId = await resolveCurrentRegionId(me, requestedRegionId)
-  return { ...me, currentRegionId }
 }

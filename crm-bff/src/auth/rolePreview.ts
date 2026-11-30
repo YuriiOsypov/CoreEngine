@@ -106,6 +106,7 @@ type PreviewActor = {
   lastName: string | null
   email: string | null
   regionId: string | null
+  accessAllRegions: boolean
 }
 
 /**
@@ -122,12 +123,14 @@ async function loadSampleUserForRole(
     last_name: string | null
     email: string | null
     region_id: string | null
+    access_all_regions: boolean | null
   }>(
     `SELECT COALESCE(NULLIF(u.backend_user_id, ''), u.id::text) AS actor_id,
             u.first_name,
             u.last_name,
             u.email,
-            u.region_id::text AS region_id
+            u.region_id::text AS region_id,
+            COALESCE(u.access_all_regions, false) AS access_all_regions
      FROM public.app_users u
      WHERE u.role_id::text = $1
        AND COALESCE(u.is_active, true) = true
@@ -154,6 +157,7 @@ async function loadSampleUserForRole(
     lastName: row.last_name?.trim() || null,
     email: row.email?.trim() || null,
     regionId: row.region_id?.trim() || null,
+    accessAllRegions: row.access_all_regions === true,
   }
 }
 
@@ -194,6 +198,9 @@ export async function applyRolePreview(
       canAuthorReports: false,
       roleId: null,
       roleName: null,
+      regionId: null,
+      accessAllRegions: false,
+      currentRegionId: null,
     })
   }
 
@@ -214,7 +221,9 @@ export async function applyRolePreview(
     firstName: sample?.firstName ?? me.firstName,
     lastName: sample?.lastName ?? me.lastName,
     email: sample?.email ?? me.email,
-    regionId: sample ? sample.regionId : me.regionId,
+    regionId: sample ? sample.regionId : null,
+    accessAllRegions: sample ? sample.accessAllRegions : false,
+    currentRegionId: null,
     adminAccess: false,
     roleAdminAccess: role.isAdmin,
     canAuthorReports: role.canAuthorReports,

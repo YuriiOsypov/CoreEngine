@@ -232,8 +232,8 @@ export const typeDefs = /* GraphQL */ `
     """
     rowLevelReadAlsoIfSameTeam: Boolean!
     """
-    Legacy pack flag. Region stamp/filter now uses session X-Region-Id
-    and the system region_id field (independent of Owner RLS).
+    Legacy pack flag. Region stamp/filter uses verified app_users.region_id
+    or access_all_regions (independent of Owner RLS; fail closed).
     """
     rowLevelFilterByUserRegion: Boolean!
     """Platform / internal object — hidden from Object Manager pickers."""
@@ -782,6 +782,8 @@ export const typeDefs = /* GraphQL */ `
     roleName: String
     regionId: ID
     regionName: String
+    """Explicit grant to skip region filter (not implied by admin)."""
+    accessAllRegions: Boolean!
     isActive: Boolean!
     hasPassword: Boolean!
   }
@@ -871,6 +873,7 @@ export const typeDefs = /* GraphQL */ `
     lastName: String
     roleId: ID
     regionId: ID
+    accessAllRegions: Boolean
     password: String
     isActive: Boolean = true
   }
@@ -881,6 +884,7 @@ export const typeDefs = /* GraphQL */ `
     lastName: String
     roleId: ID
     regionId: ID
+    accessAllRegions: Boolean
     isActive: Boolean
   }
 
@@ -915,9 +919,11 @@ export const typeDefs = /* GraphQL */ `
     roleAdminAccess: Boolean!
     """True when the user is admin or their role has can_author_reports."""
     canAuthorReports: Boolean!
-    """Assigned home region (non-admins). Admins stay null."""
+    """Home region from app_users (verified identity)."""
     regionId: ID
-    """Effective session region from X-Region-Id (stamp / filter)."""
+    """Explicit grant to skip region filter (not implied by admin)."""
+    accessAllRegions: Boolean!
+    """Effective region for stamp/filter (= regionId when scoped)."""
     currentRegionId: ID
     mustChangePassword: Boolean!
     """

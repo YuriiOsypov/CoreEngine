@@ -46,7 +46,7 @@ describe('layoutSettings visibility for navigation meta', () => {
     await resolvers.Query.layoutSettings(
       null,
       {},
-      { authorization: 'Bearer t', rolePreview: null, regionId: null, clientKey: 'test' },
+      { authorization: 'Bearer t', rolePreview: null, clientKey: 'test' },
     )
 
     expect(query).toHaveBeenCalled()

@@ -51,6 +51,7 @@ const form = reactive({
   lastName: '',
   roleId: null as string | null,
   regionId: null as string | null,
+  accessAllRegions: false,
   password: '',
   isActive: true,
 })
@@ -75,11 +76,6 @@ const regionOptions = computed(() =>
       value: region.id,
     })),
 )
-
-const selectedRoleIsAdmin = computed(() => {
-  if (!form.roleId) return false
-  return Boolean(roles.value.find((role) => role.id === form.roleId)?.isAdmin)
-})
 
 const transferToOptions = computed(() => {
   const fromId = transferFromUser.value?.id
@@ -163,6 +159,7 @@ function openCreate(): void {
   form.lastName = ''
   form.roleId = roles.value[0]?.id ?? null
   form.regionId = null
+  form.accessAllRegions = false
   form.password = ''
   form.isActive = true
   dialogVisible.value = true
@@ -174,7 +171,8 @@ function openEdit(user: AppUserAdminDto): void {
   form.firstName = user.firstName || ''
   form.lastName = user.lastName || ''
   form.roleId = user.roleId
-  form.regionId = user.regionId || null
+  form.accessAllRegions = Boolean(user.accessAllRegions)
+  form.regionId = form.accessAllRegions ? null : user.regionId || null
   form.password = ''
   form.isActive = user.isActive
   dialogVisible.value = true
@@ -237,7 +235,8 @@ async function save(): Promise<void> {
   if (!form.email.trim()) return
   saving.value = true
   try {
-    const regionId = form.regionId?.trim() || null
+    const accessAllRegions = Boolean(form.accessAllRegions)
+    const regionId = accessAllRegions ? null : form.regionId?.trim() || null
     if (editingId.value) {
       await updateAppUser(editingId.value, {
         email: form.email.trim(),
@@ -245,6 +244,7 @@ async function save(): Promise<void> {
         lastName: form.lastName.trim() || null,
         roleId: form.roleId,
         regionId,
+        accessAllRegions,
         isActive: form.isActive,
       })
     } else {
@@ -259,6 +259,7 @@ async function save(): Promise<void> {
         lastName: form.lastName.trim() || null,
         roleId: form.roleId,
         regionId,
+        accessAllRegions,
         password: form.password || null,
         isActive: form.isActive,
       })
@@ -420,11 +421,15 @@ onMounted(() => {
         field="regionName"
         :header="t('setup.users.columnRegion', 'Region')"
         sortable
-        style="width: 10rem"
-        header-style="width: 10rem"
+        style="width: 12rem"
+        header-style="width: 12rem"
       >
         <template #body="{ data }">
-          {{ data.regionName || '—' }}
+          {{
+            data.accessAllRegions
+              ? t('setup.users.allRegions', 'All regions')
+              : data.regionName || '—'
+          }}
         </template>
       </Column>
       <Column
@@ -541,8 +546,34 @@ onMounted(() => {
             :placeholder="t('setup.users.selectRole', 'Select role')"
           />
         </div>
+        <div class="flex align-items-center justify-content-between gap-2">
+          <label class="inline-flex items-center gap-1">
+            {{ t('setup.users.accessAllRegions', 'Access all regions') }}
+            <button
+              type="button"
+              class="p-0 border-none bg-transparent text-muted-color cursor-help"
+              v-tooltip.bottom="
+                t(
+                  'setup.users.accessAllRegionsHint',
+                  'Explicit grant to skip region stamp/filter. Not implied by admin. Audited when changed. Without this or a home region, region-scoped objects deny access.',
+                )
+              "
+              :aria-label="t('common.moreInfo', 'More information')"
+            >
+              i
+            </button>
+          </label>
+          <ToggleSwitch
+            v-model="form.accessAllRegions"
+            @update:model-value="
+              (v: boolean) => {
+                if (v) form.regionId = null
+              }
+            "
+          />
+        </div>
         <div
-          v-if="!selectedRoleIsAdmin"
+          v-if="!form.accessAllRegions"
           class="flex flex-col gap-1"
         >
           <label class="inline-flex items-center gap-1">
@@ -553,7 +584,7 @@ onMounted(() => {
               v-tooltip.bottom="
                 t(
                   'setup.users.regionHint',
-                  'Home region for this user (MVP). Admins are not assigned a region — they switch region in the header. Multi-region membership comes later.',
+                  'Home region from verified identity. Used to stamp and filter region_id. Required unless Access all regions is on.',
                 )
               "
               :aria-label="t('common.moreInfo', 'More information')"

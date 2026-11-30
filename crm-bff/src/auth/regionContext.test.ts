@@ -7,9 +7,8 @@ vi.mock('../db/pool.js', () => ({
 
 import { query } from '../db/pool.js'
 import {
-  listAvailableRegionIdsForMe,
-  resolveCurrentRegionId,
-  readRegionContextHeader,
+  applyRegionContext,
+  resolveRegionScope,
 } from './regionContext.js'
 
 const queryMock = vi.mocked(query)
@@ -23,6 +22,7 @@ function me(partial: Partial<MeUser> & Pick<MeUser, 'id'>): MeUser {
     roleId: partial.roleId ?? null,
     roleName: partial.roleName ?? null,
     regionId: partial.regionId ?? null,
+    accessAllRegions: partial.accessAllRegions ?? false,
     adminAccess: partial.adminAccess ?? false,
     roleAdminAccess: partial.roleAdminAccess ?? false,
     canAuthorReports: partial.canAuthorReports ?? false,
@@ -36,42 +36,49 @@ describe('regionContext', () => {
     queryMock.mockReset()
   })
 
-  it('reads X-Region-Id from headers case-insensitively', () => {
-    expect(readRegionContextHeader({ 'X-Region-Id': ' reg-1 ' })).toBe('reg-1')
-    expect(readRegionContextHeader({ 'x-region-id': 'reg-2' })).toBe('reg-2')
-    expect(readRegionContextHeader({})).toBeNull()
+  it('denies when no region and no all-regions grant (including admins)', async () => {
+    expect(await resolveRegionScope(me({ id: 'a1', adminAccess: true }))).toEqual({
+      mode: 'deny',
+      regionId: null,
+    })
+    expect(await resolveRegionScope(me({ id: 'u1' }))).toEqual({
+      mode: 'deny',
+      regionId: null,
+    })
   })
 
-  it('lists all active regions for admins', async () => {
-    queryMock.mockResolvedValueOnce([
-      { id: 'r1' },
-      { id: 'r2' },
-    ] as never)
-    const ids = await listAvailableRegionIdsForMe(
-      me({ id: 'a1', adminAccess: true }),
-    )
-    expect(ids).toEqual(['r1', 'r2'])
-  })
-
-  it('lists only assigned home region for non-admins', async () => {
+  it('scopes to active home region from DB', async () => {
     queryMock.mockResolvedValueOnce([{ id: 'home' }] as never)
-    const ids = await listAvailableRegionIdsForMe(
+    expect(
+      await resolveRegionScope(me({ id: 'u1', regionId: 'home' })),
+    ).toEqual({ mode: 'scoped', regionId: 'home' })
+  })
+
+  it('denies when assigned region is inactive', async () => {
+    queryMock.mockResolvedValueOnce([] as never)
+    expect(
+      await resolveRegionScope(me({ id: 'u1', regionId: 'dead' })),
+    ).toEqual({ mode: 'deny', regionId: null })
+  })
+
+  it('all-regions grant skips filter without trusting a request region', async () => {
+    expect(
+      await resolveRegionScope(
+        me({ id: 'a1', adminAccess: true, accessAllRegions: true }),
+      ),
+    ).toEqual({ mode: 'all', regionId: null })
+  })
+
+  it('applyRegionContext sets currentRegionId only when scoped', async () => {
+    queryMock.mockResolvedValueOnce([{ id: 'home' }] as never)
+    const scoped = await applyRegionContext(
       me({ id: 'u1', regionId: 'home' }),
     )
-    expect(ids).toEqual(['home'])
-  })
+    expect(scoped.currentRegionId).toBe('home')
 
-  it('resolves requested region when allowed; admins default to null', async () => {
-    queryMock.mockResolvedValue([{ id: 'r1' }, { id: 'r2' }] as never)
-    const admin = me({ id: 'a1', adminAccess: true })
-    expect(await resolveCurrentRegionId(admin, 'r2')).toBe('r2')
-    expect(await resolveCurrentRegionId(admin, null)).toBeNull()
-  })
-
-  it('defaults non-admins to their home region', async () => {
-    queryMock.mockResolvedValue([{ id: 'home' }] as never)
-    const user = me({ id: 'u1', regionId: 'home' })
-    expect(await resolveCurrentRegionId(user, null)).toBe('home')
-    expect(await resolveCurrentRegionId(user, 'other')).toBe('home')
+    const all = await applyRegionContext(
+      me({ id: 'a1', accessAllRegions: true }),
+    )
+    expect(all.currentRegionId).toBeNull()
   })
 })

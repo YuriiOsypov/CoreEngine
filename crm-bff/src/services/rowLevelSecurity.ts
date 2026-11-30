@@ -551,13 +551,15 @@ export function mergeRegionFilter(
   return { _and: [filter, region] }
 }
 
-/** Session current region used for stamp/filter (not home assignment). */
+/**
+ * Effective region for stamp/filter from verified identity only
+ * (`currentRegionId` after applyRegionContext, else `regionId`).
+ */
 export function readMeRegionId(me: MeUser | null | undefined): string | null {
   if (!me) return null
   const current =
     typeof me.currentRegionId === 'string' ? me.currentRegionId.trim() : ''
   if (current) return current
-  // Fallback before context middleware: assigned home region (non-admin MVP).
   const assigned =
     typeof me.regionId === 'string' ? me.regionId.trim() : ''
   return assigned || null
@@ -570,8 +572,7 @@ export function readRecordRegionId(
 }
 
 /**
- * Require record.region_id === session current region.
- * Caller decides when to invoke (admins without a selected region skip).
+ * Require record.region_id === identity region (scoped callers).
  */
 export function assertRecordRegion(
   me: MeUser,

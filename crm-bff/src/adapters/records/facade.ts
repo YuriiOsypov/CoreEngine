@@ -83,8 +83,10 @@ import {
   ownerAccessCheckFields,
   readMeRegionId,
   readRecordOwnerId,
+  readRecordRegionId,
   ROW_REGION_FIELD,
 } from '../../services/rowLevelSecurity.js'
+import { resolveRegionScope } from '../../auth/regionContext.js'
 import {
   assertInheritOwnerParentImmutable,
   resolveEffectiveCreateOwnerId,
@@ -200,28 +202,32 @@ function stripClientAuditUserFields(
   return next
 }
 
-/** Clients never set region_id — stamped from session current region. */
-async function stripClientRegionField(
-  entityApiName: string,
-  data: Record<string, unknown>,
-): Promise<Record<string, unknown>> {
-  if (!(ROW_REGION_FIELD in data)) return data
-  const promoted = await loadPromotedFields(entityApiName)
-  if (!promoted.some((field) => field.apiName === ROW_REGION_FIELD)) return data
-  const next = { ...data }
-  delete next[ROW_REGION_FIELD]
-  return next
-}
-
 async function entityHasRegionField(entityApiName: string): Promise<boolean> {
   const promoted = await loadPromotedFields(entityApiName)
   return promoted.some((field) => field.apiName === ROW_REGION_FIELD)
 }
 
 /**
- * When the caller has a current region and the object has region_id,
- * AND-filter to that region (independent of Owner RLS).
- * Admins with no current region selected see all regions.
+ * Strip client region_id unless the caller has access_all_regions
+ * (scoped users never move records across regions via update).
+ */
+async function stripClientRegionField(
+  entityApiName: string,
+  data: Record<string, unknown>,
+  me: MeUser | null | undefined,
+): Promise<Record<string, unknown>> {
+  if (!(ROW_REGION_FIELD in data)) return data
+  const promoted = await loadPromotedFields(entityApiName)
+  if (!promoted.some((field) => field.apiName === ROW_REGION_FIELD)) return data
+  if (me?.accessAllRegions === true) return data
+  const next = { ...data }
+  delete next[ROW_REGION_FIELD]
+  return next
+}
+
+/**
+ * Region filter from verified identity. Fail closed when deny.
+ * Admin is not an implicit all-regions bypass.
  */
 async function applyRegionFilterIfNeeded(
   entityApiName: string,
@@ -229,18 +235,14 @@ async function applyRegionFilterIfNeeded(
   filter: Record<string, unknown> | null | undefined,
 ): Promise<Record<string, unknown> | null | undefined> {
   if (isSystemRecordAccess(access)) return filter
-  const me = access.me
-  if (!me) return filter
-  if (me.adminAccess || me.roleAdminAccess) {
-    const regionId = readMeRegionId(me)
-    if (!regionId) return filter
-    if (!(await entityHasRegionField(entityApiName))) return filter
-    return mergeRegionFilter(filter, regionId)
-  }
-  const regionId = readMeRegionId(me)
-  if (!regionId) return filter
   if (!(await entityHasRegionField(entityApiName))) return filter
-  return mergeRegionFilter(filter, regionId)
+  const me = access.me
+  const scope = await resolveRegionScope(me)
+  if (scope.mode === 'all') return filter
+  if (scope.mode === 'deny' || !scope.regionId) {
+    throw new Error(`Permission denied: read on ${entityApiName}`)
+  }
+  return mergeRegionFilter(filter, scope.regionId)
 }
 
 async function assertRegionAccessIfNeeded(
@@ -250,15 +252,38 @@ async function assertRegionAccessIfNeeded(
   action: 'read' | 'update' | 'delete' = 'read',
 ): Promise<void> {
   if (isSystemRecordAccess(access)) return
-  const me = access.me
-  if (!me) return
-  const regionId = readMeRegionId(me)
-  // Admin with no region context: no region assert.
-  if ((me.adminAccess || me.roleAdminAccess) && !regionId) return
-  if (!regionId) return
   if (!(await entityHasRegionField(entityApiName))) return
-  // Null region on legacy rows: deny when context is set.
+  const me = access.me
+  if (!me) {
+    throw new Error(`Permission denied: ${action} on ${entityApiName}`)
+  }
+  const scope = await resolveRegionScope(me)
+  if (scope.mode === 'all') return
+  if (scope.mode === 'deny' || !scope.regionId) {
+    throw new Error(`Permission denied: ${action} on ${entityApiName}`)
+  }
   assertRecordRegion(me, entityApiName, record, action)
+}
+
+/** Stamp / validate region_id on create for region-scoped entities. */
+async function resolveCreateRegionId(
+  entityApiName: string,
+  me: MeUser | null | undefined,
+  data: Record<string, unknown>,
+): Promise<string | null> {
+  if (!(await entityHasRegionField(entityApiName))) return null
+  const scope = await resolveRegionScope(me)
+  if (scope.mode === 'scoped' && scope.regionId) return scope.regionId
+  if (scope.mode === 'all') {
+    const fromClient = readRecordRegionId(data)
+    if (!fromClient) {
+      throw new Error(
+        `Permission denied: create on ${entityApiName} (region_id required)`,
+      )
+    }
+    return fromClient
+  }
+  throw new Error(`Permission denied: create on ${entityApiName}`)
 }
 
 /**
@@ -1148,9 +1173,13 @@ export async function createRecord(
     apiName,
     stripClientAuditUserFields(dataForWrite),
   )
+  const createMe = isSystemRecordAccess(options.access)
+    ? null
+    : options.access.me
   const withoutClientRegion = await stripClientRegionField(
     apiName,
     withoutClientAudit,
+    createMe,
   )
   const strippedRollups = await stripRollupWrites(apiName, withoutClientRegion)
   const stripped = await stripAutoNumberWrites(apiName, strippedRollups)
@@ -1158,6 +1187,9 @@ export async function createRecord(
   const withFormulas = await applyFormulasOnWrite(apiName, withDefaults, null)
   const autoNumberFields = await loadAutoNumberFields(apiName)
   const maxAttempts = autoNumberFields.length > 0 ? 5 : 1
+  const stampRegionId = isSystemRecordAccess(options.access)
+    ? readRecordRegionId(withoutClientRegion)
+    : await resolveCreateRegionId(apiName, createMe, withoutClientRegion)
 
   let lastError: unknown = null
   for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
@@ -1181,10 +1213,6 @@ export async function createRecord(
       options.access,
       ownerStampId,
       requestedOwnerId,
-    )
-    // Always stamp session current region when the system field exists.
-    const stampRegionId = readMeRegionId(
-      isSystemRecordAccess(options.access) ? null : options.access.me,
     )
     const parentData = await stampAuditUsers(
       apiName,
@@ -1305,9 +1333,13 @@ export async function updateRecord(
     apiName,
     stripClientAuditUserFields(dataForWrite),
   )
+  const updateMe = isSystemRecordAccess(options.access)
+    ? null
+    : options.access.me
   const withoutClientRegion = await stripClientRegionField(
     apiName,
     withoutClientAudit,
+    updateMe,
   )
   const strippedRollups = await stripRollupWrites(apiName, withoutClientRegion)
   const stripped = await stripAutoNumberWrites(apiName, strippedRollups)

@@ -652,7 +652,7 @@ onMounted(() => {
                 hintTooltip(
                   t(
                     'setup.entityParameters.rowLevelFilterByUserRegionHint',
-                    'Legacy flag (kept for packs). Region stamp and session filter now use the header Region switcher and the system region_id field, independent of Owner RLS.',
+                    'Legacy flag (kept for packs). Region stamp/filter uses verified app_users.region_id / access_all_regions (fail closed; independent of Owner RLS).',
                   ),
                 )
               "

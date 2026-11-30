@@ -5,7 +5,7 @@ Active product/ops docs belong here.
 - [Features & capability overview](./features.md)
 - [Fields & list search](./fields-and-search.md) — String vs Text, Indexed vs Postgres full-text (GIN)
 - [Vertical domain packs](./domain-packs.md) — shipped packs, industry matrix, apply/export, fork guide
-- [Security model](./security.md) — auth, ACL, FLS, owner RLS, Teams peer read, Regions session context, deployment checklist
+- [Security model](./security.md) — auth, ACL, FLS, owner RLS, Teams peer read, Regions (DB identity, fail closed), deployment checklist
 - [Compliance posture](./compliance-posture.md) — audit / retention / encryption (not a GDPR/HIPAA certification)
 - [MCP server](./mcp.md) — Claude/Cursor tools (`/api/v1/mcp`); default read scope; retry/schema approvals vs immediate record writes; prompt-injection warning; in-process rate limit
 - [Environment manager](./environment-snapshot.md) — sandbox ↔ production snapshot API + sibling `coreEngine-env` (seed / diff / config-only deploy)

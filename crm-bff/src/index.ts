@@ -57,7 +57,6 @@ import { authJwtSecret } from './auth/jwt.js'
 import { bearerToken } from './auth/tokenClaims.js'
 import { requireAuthenticatedUser } from './auth/accessGuards.js'
 import { readRolePreviewHeader } from './auth/rolePreview.js'
-import { readRegionContextHeader } from './auth/regionContext.js'
 import { rateLimitConsume, rateLimitPeek, rateLimitReset } from './auth/rateLimit.js'
 import {
   assertFileParentWritable,
@@ -147,7 +146,6 @@ const graphqlGuardsPlugin: Plugin = {
 const yoga = createYoga<{
   authorization: string | null
   rolePreview: string | null
-  regionId: string | null
   clientKey: string
 }>({
   schema,
@@ -261,7 +259,6 @@ app.route({
     const response = await yoga.handleNodeRequestAndResponse(request, reply, {
       authorization: authHeaderFromFastify(request),
       rolePreview: rolePreviewFromFastify(request),
-      regionId: regionIdFromFastify(request),
       clientKey: request.ip || 'anon',
     })
     response.headers.forEach((value, key) => {
@@ -601,23 +598,15 @@ function rolePreviewFromFastify(request: {
   return readRolePreviewHeader(request.headers)
 }
 
-function regionIdFromFastify(request: {
-  headers: Record<string, unknown>
-}): string | null {
-  return readRegionContextHeader(request.headers)
-}
-
 function authContextFromFastify(request: {
   headers: Record<string, unknown>
 }): {
   authorization: string | null
   rolePreview: string | null
-  regionId: string | null
 } {
   return {
     authorization: authHeaderFromFastify(request),
     rolePreview: rolePreviewFromFastify(request),
-    regionId: regionIdFromFastify(request),
   }
 }
 
@@ -636,21 +625,18 @@ function authContextForAssetRequest(request: {
 }): {
   authorization: string | null
   rolePreview: string | null
-  regionId: string | null
 } {
   const header = authHeaderFromFastify(request)
   if (header) {
     return {
       authorization: header,
       rolePreview: rolePreviewFromFastify(request),
-      regionId: regionIdFromFastify(request),
     }
   }
   const token = String(request.query.access_token || '').trim()
   return {
     authorization: token ? `Bearer ${token}` : null,
     rolePreview: rolePreviewFromFastify(request),
-    regionId: regionIdFromFastify(request),
   }
 }
 

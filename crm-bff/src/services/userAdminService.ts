@@ -28,6 +28,7 @@ export interface AppUserAdmin {
   roleName: string | null
   regionId: string | null
   regionName: string | null
+  accessAllRegions: boolean
   isActive: boolean
   hasPassword: boolean
 }
@@ -50,6 +51,7 @@ export interface CreateAppUserInput {
   lastName?: string | null
   roleId?: string | null
   regionId?: string | null
+  accessAllRegions?: boolean | null
   password?: string | null
   isActive?: boolean | null
 }
@@ -60,6 +62,7 @@ export interface UpdateAppUserInput {
   lastName?: string | null
   roleId?: string | null
   regionId?: string | null
+  accessAllRegions?: boolean | null
   isActive?: boolean | null
 }
 
@@ -229,6 +232,7 @@ export async function listAppUsersAdmin(options?: {
     role_name: string | null
     region_id: string | null
     region_name: string | null
+    access_all_regions: boolean
     is_active: boolean
     has_password: boolean
   }>(
@@ -242,6 +246,7 @@ export async function listAppUsersAdmin(options?: {
        r.name AS role_name,
        u.region_id::text AS region_id,
        rg.name AS region_name,
+       COALESCE(u.access_all_regions, false) AS access_all_regions,
        u.is_active,
        (c.user_id IS NOT NULL) AS has_password
      FROM public.app_users u
@@ -263,6 +268,7 @@ export async function listAppUsersAdmin(options?: {
     roleName: row.role_name,
     regionId: row.region_id,
     regionName: row.region_name,
+    accessAllRegions: Boolean(row.access_all_regions),
     isActive: Boolean(row.is_active),
     hasPassword: Boolean(row.has_password),
   }))
@@ -292,16 +298,6 @@ async function assertEmailAvailable(
   if (rows[0]) throw new Error(`Email already in use: ${email}`)
 }
 
-async function roleIsAdmin(roleId: string | null): Promise<boolean> {
-  if (!roleId) return false
-  const rows = await query<{ is_admin: boolean }>(
-    `SELECT COALESCE(is_admin, false) AS is_admin
-     FROM public.app_roles WHERE id = $1::uuid LIMIT 1`,
-    [roleId],
-  )
-  return Boolean(rows[0]?.is_admin)
-}
-
 export async function createAppUser(input: CreateAppUserInput): Promise<AppUserAdmin> {
   const email = normalizeEmail(String(input.email || ''))
   if (!email) throw new Error('Email is required')
@@ -309,9 +305,13 @@ export async function createAppUser(input: CreateAppUserInput): Promise<AppUserA
 
   const roleId = input.roleId ? String(input.roleId).trim() : null
   await assertRoleExists(roleId)
-  // Admins are never assigned a home region — they use session context.
-  let regionId = input.regionId ? String(input.regionId).trim() : null
-  if (await roleIsAdmin(roleId)) regionId = null
+  const accessAllRegions = input.accessAllRegions === true
+  // All-regions grant clears home region; otherwise assign home region (admins included).
+  let regionId = accessAllRegions
+    ? null
+    : input.regionId
+      ? String(input.regionId).trim()
+      : null
   await assertRegionExists(regionId)
 
   const id = randomUUID()
@@ -322,9 +322,20 @@ export async function createAppUser(input: CreateAppUserInput): Promise<AppUserA
 
   await query(
     `INSERT INTO public.app_users (
-       id, auth_user_id, email, first_name, last_name, role_id, region_id, backend_user_id, is_active
-     ) VALUES ($1::uuid, NULL, $2, $3, $4, $5::uuid, $6::uuid, $7, $8)`,
-    [id, email, firstName, lastName, roleId, regionId, backendUserId, isActive],
+       id, auth_user_id, email, first_name, last_name, role_id, region_id,
+       access_all_regions, backend_user_id, is_active
+     ) VALUES ($1::uuid, NULL, $2, $3, $4, $5::uuid, $6::uuid, $7, $8, $9)`,
+    [
+      id,
+      email,
+      firstName,
+      lastName,
+      roleId,
+      regionId,
+      accessAllRegions,
+      backendUserId,
+      isActive,
+    ],
   )
   clearRowLevelSecurityCache()
 
@@ -354,10 +365,13 @@ export async function updateAppUser(
     last_name: string | null
     role_id: string | null
     region_id: string | null
+    access_all_regions: boolean
     is_active: boolean
   }>(
     `SELECT id::text AS id, email, first_name, last_name, role_id::text AS role_id,
-            region_id::text AS region_id, is_active
+            region_id::text AS region_id,
+            COALESCE(access_all_regions, false) AS access_all_regions,
+            is_active
      FROM public.app_users WHERE id = $1::uuid LIMIT 1`,
     [userId],
   )
@@ -378,13 +392,18 @@ export async function updateAppUser(
         : String(input.roleId).trim()
   await assertRoleExists(nextRoleId)
 
+  const nextAccessAll =
+    input.accessAllRegions !== undefined && input.accessAllRegions !== null
+      ? Boolean(input.accessAllRegions)
+      : Boolean(existing[0].access_all_regions)
+
   let nextRegionId =
     input.regionId === undefined
       ? existing[0].region_id
       : input.regionId === null || String(input.regionId).trim() === ''
         ? null
         : String(input.regionId).trim()
-  if (await roleIsAdmin(nextRoleId)) nextRegionId = null
+  if (nextAccessAll) nextRegionId = null
   await assertRegionExists(nextRegionId)
 
   const nextFirst =
@@ -407,7 +426,8 @@ export async function updateAppUser(
          last_name = $4,
          role_id = $5::uuid,
          region_id = $6::uuid,
-         is_active = $7,
+         access_all_regions = $7,
+         is_active = $8,
          updated_at = now()
      WHERE id = $1::uuid`,
     [
@@ -417,10 +437,14 @@ export async function updateAppUser(
       nextLast,
       nextRoleId,
       nextRegionId,
+      nextAccessAll,
       nextActive,
     ],
   )
-  if (existing[0].region_id !== nextRegionId) {
+  if (
+    existing[0].region_id !== nextRegionId ||
+    Boolean(existing[0].access_all_regions) !== nextAccessAll
+  ) {
     clearRowLevelSecurityCache()
   }
 

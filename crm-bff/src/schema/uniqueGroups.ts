@@ -141,13 +141,21 @@ export function buildUniqueIndexSql(
   group: EntityUniqueGroup,
   schema: string = CRM_SCHEMA,
   table: string = entityApiName,
-  options?: { archive?: 'deleted' | 'status' | 'none' },
+  options?: {
+    archive?: 'deleted' | 'status' | 'none'
+    /** When true, lead unique key with region_id (per-region uniqueness). */
+    includeRegionId?: boolean
+  },
 ): string | null {
   const cols = group.fields.filter((f) => /^[a-zA-Z_][a-zA-Z0-9_]*$/.test(f))
   if (!cols.length) return null
+  const withRegion =
+    options?.includeRegionId && !cols.includes('region_id')
+      ? ['region_id', ...cols]
+      : cols
   const relation = crmQualifiedTable({ schema, table }, entityApiName)
   const idx = quoteIdent(uniqueIndexName(entityApiName, group))
-  const colSql = cols.map((c) => quoteIdent(c)).join(', ')
+  const colSql = withRegion.map((c) => quoteIdent(c)).join(', ')
   const archive = options?.archive ?? 'deleted'
   const statusPredicate =
     archive === 'deleted'
@@ -215,10 +223,22 @@ export async function planUniqueIndexActions(
     : archiveNames.has('status')
       ? 'status'
       : 'none'
+  const regionRows = await query<{ api_name: string }>(
+    `SELECT f.api_name
+     FROM public.fields f
+     JOIN public.entities e ON e.id = f.entity_id
+     WHERE e.api_name = $1
+       AND e.deleted_at IS NULL
+       AND f.api_name = 'region_id'
+     LIMIT 1`,
+    [entityApiName],
+  )
+  const includeRegionId = Boolean(regionRows[0])
   const desired = new Map<string, { group: EntityUniqueGroup; sql: string }>()
   for (const group of groups) {
     const sql = buildUniqueIndexSql(entityApiName, group, schema, table, {
       archive,
+      includeRegionId,
     })
     if (!sql) continue
     desired.set(uniqueIndexName(entityApiName, group), { group, sql })

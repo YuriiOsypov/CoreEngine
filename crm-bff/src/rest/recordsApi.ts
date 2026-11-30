@@ -39,7 +39,6 @@ import {
   actorIdFromMe,
   readRolePreviewHeader,
 } from '../auth/rolePreview.js'
-import { readRegionContextHeader } from '../auth/regionContext.js'
 import { loadEntityUniqueGroups } from '../schema/uniqueGroups.js'
 import { assertMeEntityPermission } from '../services/rolePermissions.js'
 import {
@@ -71,9 +70,6 @@ async function requireAuth(
     return await requireAuthenticatedUser({
       authorization: authHeaderFromRequest(request),
       rolePreview: readRolePreviewHeader(request.headers as Record<string, unknown>),
-      regionId: readRegionContextHeader(
-        request.headers as Record<string, unknown>,
-      ),
     })
   } catch (error) {
     const message = error instanceof Error ? error.message : ''

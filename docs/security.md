@@ -23,7 +23,7 @@ Vulnerability reporting: [`SECURITY.md`](../SECURITY.md). Support: [`SUPPORT.md`
 | Recipient can open Messages sent to them | Owner RLS on `message` + **Also grant read if** → `to_user` (Sales pack seeds this) |
 | Peer queue (all Sales Reps read each other’s rows) | **Also grant read if same role as owner** on that object (coarser than Teams) |
 | Doctor + nurse share one book | Setup → Teams; enable **Also grant read if same team as owner** |
-| Multi-site / clinic partition | Setup → Regions; assign non-admin home region; header **Region** switcher; system `region_id` stamped/filtered from session context |
+| Multi-site / clinic partition | Setup → Regions; assign home `app_users.region_id` and/or explicit `access_all_regions` (audited); system `region_id` stamped/filtered from verified identity (fail closed; no request header) |
 | Hide salary / cost from most roles | Mark field Restricted/Confidential; grant Sensitive read/edit only on trusted roles |
 | SSO with IdP MFA | Enable OIDC; set `AUTH_LOCAL_LOGIN_ENABLED=false` so local password cannot bypass IdP MFA |
 
@@ -59,12 +59,12 @@ Vulnerability reporting: [`SECURITY.md`](../SECURITY.md). Support: [`SUPPORT.md`
 - **Also grant read if** (`rowLevelReadAlsoIf`): UUID/M2O → Users fields (e.g. Message `to_user`). Matching users may **read**; update/delete stay owner-only.
 - **Also grant read if same role as owner** (`rowLevelReadAlsoIfSameRole`): peers with the owner’s app Role may **read**. Coarser than Teams. BFF resolves peers via `resolveReadPeerOwnerIds` → `owner_id IN peerOwnerIds` (no second filter path).
 - **Also grant read if same team as owner** (`rowLevelReadAlsoIfSameTeam`): Setup → Teams membership; teammates may **read**. Additive with same-role (union in `resolveReadPeerOwnerIds`).
-- **Region context** (system `region_id` + `X-Region-Id`): stamped on create from the session current region; list/get filtered when a current region is selected. Independent of Owner RLS. Admins are not assigned a home region and may switch to any region or leave “All regions”. Non-admins use their home `app_users.region_id` (multi-region membership later).
+- **Region identity** (system `region_id`): stamped/filtered from verified `app_users.region_id`. **Fail closed** when neither home region nor `access_all_regions` is set — including admins (admin bypass does **not** skip region). `access_all_regions` is an explicit Setup grant and is audited. Never taken from header/query/body. Scoped users cannot change `region_id` on update; all-regions creates must supply `region_id`. Unique indexes on region-scoped tables include `region_id`. Automation / n8n / MCP users need a home region or explicit all-regions.
 - **Typical setup:** Reps = Read/Update (owner filter). Managers = same CRUD **plus View all** (and **Modify all** if needed). Platform admins bypass.
 - **Enforced:** list, get-by-id, update, soft-delete, restore, aggregates, live rollups, M2O list search (Supabase/Hasura), file read/write on parent records, generateDocument source access. Directus applies owner filters on the queried object itself; nested/dotted filters that hop through an owner-secured related object are **refused** (Directus cannot AND a related-row owner predicate the way Supabase/Hasura M2O search can).
 - **Bypass:** admins; `SYSTEM_RECORD_ACCESS`; role **View all** / **Modify all** (still need Read / Update / Delete).
 - **Not yet (after leaver transfer / cascade):** multi-region membership per user, manual share UI, role hierarchy, or list-selection bulk Change Owner. Role list filters/views are UX-only. Directus has no related-row owner filter implementation (fail closed instead).
-- **n8n / Activepieces / automation:** any active app user JWT works for record APIs. Seed helper defaults to non-admin **Integration**. With owner RLS on, creates stamp `owner_id` to that user.
+- **n8n / Activepieces / automation:** any active app user JWT works for record APIs. Seed helper defaults to non-admin **Integration**. With owner RLS on, creates stamp `owner_id` to that user. Provision `region_id` or `access_all_regions` — missing both fails closed on region-scoped objects.
 - **Tests:** `crm-bff/src/services/rowLevelSecurity.test.ts`, `fieldSecurity.test.ts`, `resolverAccessPolicy.test.ts`.
 
 ## Layouts, preview, and UX
@@ -102,7 +102,7 @@ Keep Confidential data on objects with tight object ACL / owner RLS. Config hist
 | **CORS** | Explicit origin allowlist; `CORS_ORIGIN=*` ignored / refused in production. |
 | **TLS & rate limiting** | Terminate TLS at the reverse proxy. Login uses per-IP and per-IP+email failure windows. |
 | **Bootstrap** | Weak bootstrap admin passwords refused unless `ALLOW_INSECURE_BOOTSTRAP=true`. |
-| **n8n / Activepieces automation user** | Any active app user JWT; seed helper defaults to non-admin Integration. |
+| **n8n / Activepieces automation user** | Any active app user JWT; seed helper defaults to non-admin Integration. Must have `region_id` or explicit `access_all_regions` (no silent unrestricted region). |
 | **MCP (`/api/v1/mcp`)** | Off unless `MCP_HTTP_ENABLED=true`. Opaque `ce_mcp_…` credentials only (default scope **read**; see [`mcp.md`](./mcp.md)). Admin tools → `requireAdminAccess`; schema/layout writes need `MCP_SCHEMA_WRITE_ENABLED=true` (default off) and queue for Setup → MCP approval. `retry_message` also queues; **`create_record` / `update_record` run immediately** with `write` (no pending approval). Prefer read-only tokens; untrusted inbound message text + write in the same session is a prompt-injection risk. Record tools → same facade FLS/RLS as GraphQL. Per-user **in-process** rate limit (one BFF, or accept N× across replicas) + `query_records` row cap. `inspect_flow_logs` admin-only, omits request bodies. Model/`confirm` is **not** human approval. Audits use `MCP …` / `mcp:…` comments. |
 
 ## External Flows secret key rotation
