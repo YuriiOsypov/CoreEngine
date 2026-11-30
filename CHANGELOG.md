@@ -9,3 +9,4 @@ There is **no published release** and no long-term support line yet. Install and
 ### Added
 
 - Contributor guide ([`CONTRIBUTING.md`](CONTRIBUTING.md)), code of conduct, pull request template, and this changelog.
+- Regions upgrade backfill (`202611300006`): seed **Default** region, stamp legacy `NULL` `region_id` rows, assign home region to users lacking scope, grant `access_all_regions` to platform-admin users. See [`docs/upgrading.md`](docs/upgrading.md#regions-teams--multi-site-upgrade).

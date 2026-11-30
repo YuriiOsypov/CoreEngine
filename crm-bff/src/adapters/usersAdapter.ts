@@ -48,6 +48,15 @@ export interface MeUser {
    * Never taken from the request.
    */
   currentRegionId?: string | null
+  /**
+   * Request-scoped cache of {@link resolveRegionScope} (deny|scoped|all).
+   * Attached mutably so relation expand / rollups / related filters do not
+   * re-query `app_regions` per row.
+   */
+  regionScope?: {
+    mode: 'deny' | 'scoped' | 'all'
+    regionId: string | null
+  } | null
   /** From app_user_credentials — blocks API until changed (except change-password / me). */
   mustChangePassword: boolean
   /**
@@ -105,6 +114,7 @@ function emptyMe(): MeUser {
     regionId: null,
     accessAllRegions: false,
     currentRegionId: null,
+    regionScope: null,
     mustChangePassword: false,
   }
 }

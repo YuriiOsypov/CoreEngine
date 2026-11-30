@@ -99,12 +99,36 @@ Archive and optional scratch-database restore (needs `pg_dump` / `pg_restore` on
 npm run registry:smoke-backup-restore
 ```
 
+## Regions (Teams / multi-site) upgrade
+
+Kernel migrations `202611300001`–`202611300006` introduce **Regions** (system `region_id`, fail-closed identity scope, `access_all_regions`).
+
+**What migrate does for you** (`202611300006_region_upgrade_backfill`):
+
+1. Seeds an active **Default** row in `app_regions` when none named `Default` exists
+2. Backfills `NULL` / blank `region_id` on every `crm_schema.*` column and on `public.business_records` JSONB to that Default id
+3. Assigns home `app_users.region_id = Default` for users who have neither a home region nor `access_all_regions`
+4. Sets `access_all_regions = true` for users whose role has `app_roles.is_admin` (platform admins), so Setup and cross-site lists keep working after you add more regions
+
+Without that backfill, scoped users would see **no** legacy rows (filter is `region_id = home`), and users with neither home nor all-regions — **including admins** — would be denied on every region-scoped entity.
+
+**After migrate (ops):**
+
+| Goal | Action |
+|------|--------|
+| Stay single-site | Nothing required; everyone is on Default; admins already have all-regions |
+| Split into clinics / sites | Setup → Regions: create regions; reassign users’ home region; move or re-stamp business rows’ `region_id`; grant **Access all regions** only to operators who need cross-site lists/reports (audited). Clear the auto-granted admin all-regions flag if you want fail-closed admins too |
+| Unique-index conflicts on backfill | Pre-existing duplicate unique keys that only collided once `region_id` was filled can abort migrate — dedupe those rows, then re-run `registry:migrate` |
+
+Runtime rules (DB identity only, no request header): [`security.md`](./security.md).
+
 ## After upgrade smoke checks
 
 1. `GET http://localhost:4000/health`
 2. Sign in as admin (or SSO)
 3. Open one list + one record detail for a pack object you care about
-4. If you use server document generate, run one generate smoke (real PDF uses published `@docengine/pdf-renderer@0.0.107`, or `npm run docengine:use-local`)
+4. If Regions migrations just applied: confirm Setup → Regions shows **Default**, admin can open lists, and a non-admin user with a home region sees legacy rows
+5. If you use server document generate, run one generate smoke (real PDF uses published `@docengine/pdf-renderer@0.0.107`, or `npm run docengine:use-local`)
 
 ## Rollback
 

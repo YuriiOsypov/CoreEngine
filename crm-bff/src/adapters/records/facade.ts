@@ -78,10 +78,8 @@ import {
 import {
   applyOwnerFilterIfNeeded,
   assertOwnerAccessIfNeeded,
-  assertRecordRegion,
-  mergeRegionFilter,
+  entityHasRegionField,
   ownerAccessCheckFields,
-  readMeRegionId,
   readRecordOwnerId,
   readRecordRegionId,
   ROW_REGION_FIELD,
@@ -202,11 +200,6 @@ function stripClientAuditUserFields(
   return next
 }
 
-async function entityHasRegionField(entityApiName: string): Promise<boolean> {
-  const promoted = await loadPromotedFields(entityApiName)
-  return promoted.some((field) => field.apiName === ROW_REGION_FIELD)
-}
-
 /**
  * Strip client region_id unless the caller has access_all_regions
  * (scoped users never move records across regions via update).
@@ -217,52 +210,11 @@ async function stripClientRegionField(
   me: MeUser | null | undefined,
 ): Promise<Record<string, unknown>> {
   if (!(ROW_REGION_FIELD in data)) return data
-  const promoted = await loadPromotedFields(entityApiName)
-  if (!promoted.some((field) => field.apiName === ROW_REGION_FIELD)) return data
+  if (!(await entityHasRegionField(entityApiName))) return data
   if (me?.accessAllRegions === true) return data
   const next = { ...data }
   delete next[ROW_REGION_FIELD]
   return next
-}
-
-/**
- * Region filter from verified identity. Fail closed when deny.
- * Admin is not an implicit all-regions bypass.
- */
-async function applyRegionFilterIfNeeded(
-  entityApiName: string,
-  access: RecordAccess,
-  filter: Record<string, unknown> | null | undefined,
-): Promise<Record<string, unknown> | null | undefined> {
-  if (isSystemRecordAccess(access)) return filter
-  if (!(await entityHasRegionField(entityApiName))) return filter
-  const me = access.me
-  const scope = await resolveRegionScope(me)
-  if (scope.mode === 'all') return filter
-  if (scope.mode === 'deny' || !scope.regionId) {
-    throw new Error(`Permission denied: read on ${entityApiName}`)
-  }
-  return mergeRegionFilter(filter, scope.regionId)
-}
-
-async function assertRegionAccessIfNeeded(
-  entityApiName: string,
-  access: RecordAccess,
-  record: Record<string, unknown>,
-  action: 'read' | 'update' | 'delete' = 'read',
-): Promise<void> {
-  if (isSystemRecordAccess(access)) return
-  if (!(await entityHasRegionField(entityApiName))) return
-  const me = access.me
-  if (!me) {
-    throw new Error(`Permission denied: ${action} on ${entityApiName}`)
-  }
-  const scope = await resolveRegionScope(me)
-  if (scope.mode === 'all') return
-  if (scope.mode === 'deny' || !scope.regionId) {
-    throw new Error(`Permission denied: ${action} on ${entityApiName}`)
-  }
-  assertRecordRegion(me, entityApiName, record, action)
 }
 
 /** Stamp / validate region_id on create for region-scoped entities. */
@@ -980,15 +932,10 @@ export async function findManyRecords(
   if (me) {
     await assertReadableQuery(me, apiName, { filter: params.filter, sort: params.sort })
   }
-  const ownerFilter = await applyOwnerFilterIfNeeded(
+  const securedFilter = await applyOwnerFilterIfNeeded(
     apiName,
     params.access,
     params.filter,
-  )
-  const securedFilter = await applyRegionFilterIfNeeded(
-    apiName,
-    params.access,
-    ownerFilter,
   )
   const fields = filterReadableFieldPaths(params.fields, fieldAccess)
   const storeParams = {
@@ -1069,7 +1016,6 @@ export async function findOneRecord(
   const storeFields = await physicalStoreFields(apiName, fetchFields)
   const record = await store.findOne(apiName, id, storeFields)
   await assertOwnerAccessIfNeeded(apiName, access, record, 'read')
-  await assertRegionAccessIfNeeded(apiName, access, record, 'read')
   const [expanded] = await expandRecordRelations(apiName, [record], access, readable)
   const [withRollups] = await attachLiveRollupsOnRead(
     apiName,
@@ -1318,9 +1264,8 @@ export async function updateRecord(
   }
   if (existing) {
     await assertOwnerAccessIfNeeded(apiName, options.access, existing, 'update')
-    await assertRegionAccessIfNeeded(apiName, options.access, existing, 'update')
   } else {
-    // Missing row: still run owner gate so attackers cannot probe via update.
+    // Missing row: still run owner/region gate so attackers cannot probe via update.
     await assertOwnerAccessIfNeeded(
       apiName,
       options.access,
@@ -1524,7 +1469,6 @@ export async function softDeleteRecord(
   }
   if (existing) {
     await assertOwnerAccessIfNeeded(apiName, options.access, existing, 'delete')
-    await assertRegionAccessIfNeeded(apiName, options.access, existing, 'delete')
   } else {
     await assertOwnerAccessIfNeeded(
       apiName,
@@ -1631,11 +1575,13 @@ export async function restoreRecord(
     existing = null
   }
   // Cascade children use SYSTEM_RECORD_ACCESS; user-facing restores pass `{ me }`.
-  if (!isSystemRecordAccess(access)) {
+  if (existing) {
+    await assertOwnerAccessIfNeeded(apiName, access, existing, 'update')
+  } else if (!isSystemRecordAccess(access)) {
     await assertOwnerAccessIfNeeded(
       apiName,
       access,
-      existing ?? { user_created: null },
+      { user_created: null },
       'update',
     )
   }
@@ -1671,11 +1617,13 @@ export async function hardDeleteRecord(
   } catch {
     existing = null
   }
-  if (!isSystemRecordAccess(access)) {
+  if (existing) {
+    await assertOwnerAccessIfNeeded(apiName, access, existing, 'delete')
+  } else if (!isSystemRecordAccess(access)) {
     await assertOwnerAccessIfNeeded(
       apiName,
       access,
-      existing ?? { user_created: null },
+      { user_created: null },
       'delete',
     )
   }
@@ -1707,15 +1655,10 @@ export async function aggregateRecords(
       aggregate: options.aggregate,
     })
   }
-  const ownerFilter = await applyOwnerFilterIfNeeded(
+  const securedFilter = await applyOwnerFilterIfNeeded(
     apiName,
     access,
     options.filter,
-  )
-  const securedFilter = await applyRegionFilterIfNeeded(
-    apiName,
-    access,
-    ownerFilter,
   )
   const store = await resolveRecordsStore(apiName)
   return store.aggregate(apiName, {

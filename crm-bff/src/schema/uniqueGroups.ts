@@ -156,6 +156,9 @@ export function buildUniqueIndexSql(
   const relation = crmQualifiedTable({ schema, table }, entityApiName)
   const idx = quoteIdent(uniqueIndexName(entityApiName, group))
   const colSql = withRegion.map((c) => quoteIdent(c)).join(', ')
+  // NULLS NOT DISTINCT so (NULL region_id, value) still collides — otherwise
+  // leading region_id would weaken uniqueness for legacy/system null regions.
+  const nullsClause = options?.includeRegionId ? ' NULLS NOT DISTINCT' : ''
   const archive = options?.archive ?? 'deleted'
   const statusPredicate =
     archive === 'deleted'
@@ -164,7 +167,7 @@ export function buildUniqueIndexSql(
         ? `\n    WHERE status IS DISTINCT FROM 'archived'`
         : ''
   return `CREATE UNIQUE INDEX IF NOT EXISTS ${idx}
-    ON ${relation} (${colSql})${statusPredicate}`
+    ON ${relation} (${colSql})${nullsClause}${statusPredicate}`
 }
 
 export async function listExistingUniqueIndexNames(

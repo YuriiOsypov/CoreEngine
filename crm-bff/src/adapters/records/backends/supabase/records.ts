@@ -208,6 +208,7 @@ async function compileFilter(
   relation: CrmRecordRelation,
   filter: unknown,
   startIndex: number,
+  me?: MeUser | null,
 ): Promise<SqlFragment | null> {
   if (!filter || typeof filter !== 'object' || Array.isArray(filter)) return null
   const entries = Object.entries(filter as Record<string, unknown>)
@@ -230,7 +231,7 @@ async function compileFilter(
     if ((key === '_and' || key === '_or') && Array.isArray(value)) {
       const childSql: string[] = []
       for (const child of value) {
-        const frag = await compileFilter(collection, relation, child, index)
+        const frag = await compileFilter(collection, relation, child, index, me)
         if (!frag) continue
         childSql.push(`(${frag.sql})`)
         params.push(...frag.params)
@@ -253,6 +254,9 @@ async function compileFilter(
             root,
             { [rest.join('.')]: value },
             index,
+            null,
+            0,
+            me,
           ),
         )
       }
@@ -282,6 +286,9 @@ async function compileFilter(
           key,
           value as Record<string, unknown>,
           index,
+          null,
+          0,
+          me,
         ),
       )
       continue
@@ -308,6 +315,7 @@ async function compileM2ORelationFilter(
   startIndex: number,
   parentAlias: string | null = null,
   depth = 0,
+  me?: MeUser | null,
 ): Promise<SqlFragment | null> {
   const m2oRels = await loadM2ORelations(collection)
   const m2o = m2oRels.find(
@@ -331,14 +339,28 @@ async function compileM2ORelationFilter(
     startIndex,
     alias,
     depth,
+    me,
   )
   if (!inner) return null
+
+  const ownerPromoted = findPromotedField(relatedRelation, ROW_OWNER_FIELD)
+  const ownerColumnExpr = ownerPromoted
+    ? `${alias}.${quoteIdent(ownerPromoted.apiName)}`
+    : `${alias}.data->>${quoteLiteral(ROW_OWNER_FIELD)}`
+  const rlsFrag = await relatedOwnerSqlIfNeeded(
+    m2o.relatedEntityApiName,
+    me,
+    ownerColumnExpr,
+    startIndex + inner.params.length,
+    alias,
+  )
+  const rlsAnd = rlsFrag ? ` AND ${rlsFrag.sql}` : ''
 
   return {
     sql:
       `EXISTS (SELECT 1 FROM ${relatedRelation.relationSql} ${alias} ` +
-      `WHERE ${alias}.record_id::text = (${fkExpr})::text${entityFilter} AND (${inner.sql}))`,
-    params: inner.params,
+      `WHERE ${alias}.record_id::text = (${fkExpr})::text${entityFilter} AND (${inner.sql})${rlsAnd})`,
+    params: [...inner.params, ...(rlsFrag?.params ?? [])],
   }
 }
 
@@ -361,6 +383,7 @@ async function compileAliasedFilter(
   startIndex: number,
   alias: string,
   depth = 0,
+  me?: MeUser | null,
 ): Promise<SqlFragment | null> {
   if (!filter || typeof filter !== 'object' || Array.isArray(filter)) return null
   const entries = Object.entries(filter as Record<string, unknown>)
@@ -388,6 +411,7 @@ async function compileAliasedFilter(
           index,
           alias,
           depth,
+          me,
         )
         if (!frag) continue
         childSql.push(`(${frag.sql})`)
@@ -431,6 +455,7 @@ async function compileAliasedFilter(
             index,
             alias,
             depth + 1,
+            me,
           ),
         )
       }
@@ -453,6 +478,7 @@ async function compileAliasedFilter(
           index,
           alias,
           depth + 1,
+          me,
         ),
       )
       continue
@@ -863,7 +889,8 @@ async function m2oSortSubquery(
   fkField: string,
   relatedEntityApiName: string,
   relatedField: string | null,
-): Promise<string | null> {
+  me?: MeUser | null,
+): Promise<{ sql: string; params: unknown[] } | null> {
   const relatedRelation = await resolveRecordRelation(relatedEntityApiName)
   const fkExpr = parentFkExpr(parentRelation, fkField)
   const entityFilter = relatedRelation.needsEntityFilter
@@ -883,18 +910,38 @@ async function m2oSortSubquery(
     ? exprs[0]
     : `COALESCE(${[...exprs, 'r.record_id::text'].join(', ')})`
 
-  return `(SELECT ${orderExpr}
+  const ownerPromoted = findPromotedField(relatedRelation, ROW_OWNER_FIELD)
+  const ownerColumnExpr = ownerPromoted
+    ? `r.${quoteIdent(ownerPromoted.apiName)}`
+    : `r.data->>${quoteLiteral(ROW_OWNER_FIELD)}`
+  // Sort params are inlined into ORDER BY; use a high placeholder base and
+  // return params for the caller to prepend into the query param list.
+  const rlsFrag = await relatedOwnerSqlIfNeeded(
+    relatedEntityApiName,
+    me,
+    ownerColumnExpr,
+    1,
+    'r',
+  )
+  const rlsAnd = rlsFrag ? ` AND ${rlsFrag.sql}` : ''
+
+  return {
+    sql: `(SELECT ${orderExpr}
     FROM ${relatedRelation.relationSql} r
-    WHERE r.record_id::text = (${fkExpr})::text${entityFilter}
-    LIMIT 1)`
+    WHERE r.record_id::text = (${fkExpr})::text${entityFilter}${rlsAnd}
+    LIMIT 1)`,
+    params: rlsFrag?.params ?? [],
+  }
 }
 
 async function compileSort(
   collection: string,
   relation: CrmRecordRelation,
   sort?: string[] | null,
-): Promise<string> {
-  if (!sort?.length) return 'updated_at DESC'
+  me?: MeUser | null,
+  startParamIndex = 1,
+): Promise<{ sql: string; params: unknown[] }> {
+  if (!sort?.length) return { sql: 'updated_at DESC', params: [] }
 
   const m2oRels = await loadM2ORelations(collection)
   const m2oByField = new Map(
@@ -917,6 +964,8 @@ async function compileSort(
   }
 
   const clauses: string[] = []
+  const sortParams: unknown[] = []
+  let paramIndex = startParamIndex
   for (const entry of sort) {
     const desc = entry.startsWith('-')
     const field = desc ? entry.slice(1) : entry
@@ -951,9 +1000,20 @@ async function compileSort(
           m2o.fieldApiName,
           m2o.relatedEntityApiName,
           nested,
+          me,
         )
         if (sub) {
-          clauses.push(`${sub} ${dir} NULLS LAST`)
+          let sql = sub.sql
+          if (sub.params.length) {
+            // Rewrite $1..$n placeholders to the running param index.
+            sql = sql.replace(/\$(\d+)/g, (_, n: string) => {
+              const local = Number(n)
+              return `$${paramIndex + local - 1}`
+            })
+            sortParams.push(...sub.params)
+            paramIndex += sub.params.length
+          }
+          clauses.push(`${sql} ${dir} NULLS LAST`)
           continue
         }
       }
@@ -965,9 +1025,19 @@ async function compileSort(
           m2o.fieldApiName,
           m2o.relatedEntityApiName,
           null,
+          me,
         )
         if (sub) {
-          clauses.push(`${sub} ${dir} NULLS LAST`)
+          let sql = sub.sql
+          if (sub.params.length) {
+            sql = sql.replace(/\$(\d+)/g, (_, n: string) => {
+              const local = Number(n)
+              return `$${paramIndex + local - 1}`
+            })
+            sortParams.push(...sub.params)
+            paramIndex += sub.params.length
+          }
+          clauses.push(`${sql} ${dir} NULLS LAST`)
           continue
         }
       }
@@ -981,7 +1051,10 @@ async function compileSort(
     const typeHint = await jsonbFieldType(field)
     clauses.push(`${jsonbSortExpr(field, typeHint)} ${dir} NULLS LAST`)
   }
-  return clauses.length ? clauses.join(', ') : 'updated_at DESC'
+  return {
+    sql: clauses.length ? clauses.join(', ') : 'updated_at DESC',
+    params: sortParams,
+  }
 }
 
 function buildEntityWhere(
@@ -1045,7 +1118,13 @@ export async function postgresFindMany(
     else if (relation.hasStatus) where.push(`status <> 'archived'`)
   }
 
-  const filterFrag = await compileFilter(collection, relation, params.filter, next)
+  const filterFrag = await compileFilter(
+    collection,
+    relation,
+    params.filter,
+    next,
+    params.access?.me,
+  )
   if (filterFrag) {
     where.push(`(${filterFrag.sql})`)
     sqlParams.push(...filterFrag.params)
@@ -1074,7 +1153,18 @@ export async function postgresFindMany(
   const limit =
     requested < 0 ? HARD_MAX_LIMIT : Math.min(Math.trunc(requested), HARD_MAX_LIMIT)
   const offset = params.offset ?? 0
-  const orderSql = await compileSort(collection, relation, params.sort)
+  const order = await compileSort(
+    collection,
+    relation,
+    params.sort,
+    params.access?.me,
+    next,
+  )
+  const orderSql = order.sql
+  if (order.params.length) {
+    sqlParams.push(...order.params)
+    next += order.params.length
+  }
 
   const countRows = await query<{ count: string }>(
     `SELECT count(*)::text AS count
@@ -1298,6 +1388,7 @@ export async function postgresAggregate(
     groupBy?: string[] | null
     filter?: Record<string, unknown> | null
     limit?: number
+    access?: { me?: MeUser | null } | null
   },
 ): Promise<Record<string, unknown>[]> {
   const relation = await resolveRecordRelation(collection)
@@ -1311,6 +1402,7 @@ export async function postgresAggregate(
     relation,
     options.filter,
     base.next,
+    options.access?.me,
   )
   if (filterFrag) {
     where.push(`(${filterFrag.sql})`)

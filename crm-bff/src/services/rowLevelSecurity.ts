@@ -6,11 +6,13 @@ import {
   loadM2ORelations,
   loadO2MRelations,
 } from '../adapters/records/relations.js'
+import { loadPromotedFields } from '../schema/crmStorage.js'
+import { resolveRegionScope } from '../auth/regionContext.js'
 import { resolveRoleOwnerBypass } from './rolePermissions.js'
 import { bumpCacheEpoch, readCacheEpoch } from './cacheEpoch.js'
 
 /**
- * Owner-based row-level security (MVP).
+ * Owner-based row-level security (MVP) + region isolation.
  *
  * Opt-in per entity via `backend_config.rowLevelSecurity = "owner"`.
  * Non-admin users may only list/read/update/delete rows where
@@ -21,7 +23,7 @@ import { bumpCacheEpoch, readCacheEpoch } from './cacheEpoch.js'
  * Legacy rows with null `owner_id` fall back to `user_created` for reads;
  * after migration backfill, filters use `owner_id` only.
  * Admins, `SYSTEM_RECORD_ACCESS`, and role **View All** / **Modify All** bypass
- * (read vs write).
+ * **owner** checks (read vs write).
  *
  * Peer read (list/get only; update/delete stay owner-only) goes through
  * {@link resolveReadPeerOwnerIds} → `owner_id IN peerOwnerIds`. Sources:
@@ -29,9 +31,12 @@ import { bumpCacheEpoch, readCacheEpoch } from './cacheEpoch.js'
  * (`rowLevelReadAlsoIfSameTeam`). Union peers in that resolver only —
  * do not add a second filter path in facades.
  *
- * Optional Region criteria (`rowLevelFilterByUserRegion`): AND
- * `region_id = me.regionId` with the owner/peer predicate (same apply/assert
- * helpers). View all / Modify all / admins bypass both.
+ * Region (system `region_id` when present) is enforced in the same helpers
+ * ({@link applyOwnerFilterIfNeeded}, {@link assertOwnerAccessIfNeeded},
+ * {@link relatedOwnerFilterIfNeeded}, {@link relatedOwnerSqlIfNeeded}).
+ * Scope comes from verified identity only (`resolveRegionScope`).
+ * Admins are **not** an implicit all-regions bypass — only
+ * `access_all_regions` or SYSTEM skips region filter/assert.
  *
  * Enforcement surface (keep in sync when adding loaders):
  * - Facade: `findManyRecords` / `findOneRecord` / update / delete / `aggregateRecords`
@@ -40,6 +45,7 @@ import { bumpCacheEpoch, readCacheEpoch } from './cacheEpoch.js'
  * - GraphQL: `record` / `records` / mutations via facade; `recordActivities`,
  *   `recordRevisions`, `recordFiles`, and `bulkUpdateRelatedFromAction` assert
  *   parent readability via `findOneRecord` before side reads/writes.
+ * - Files, rollups, related filter/search SQL (Supabase/Hasura).
  */
 
 export type RowLevelSecurityMode = 'owner' | null
@@ -68,8 +74,10 @@ export type EntityOwnerSecurityConfig = {
    */
   readAlsoIfSameTeam: boolean
   /**
-   * When true, non-bypass callers must match `region_id` to `me.regionId`
-   * (AND with owner/peer rules). Stamped on create when the field exists.
+   * Legacy pack/config flag (`rowLevelFilterByUserRegion`). **Ignored at
+   * runtime** — region stamp/filter runs whenever the entity has the system
+   * `region_id` field (see {@link entityHasRegionField} / resolveRegionScope).
+   * Kept so exported packs and Setup still round-trip the key.
    */
   filterByUserRegion: boolean
 }
@@ -201,10 +209,12 @@ export function readReadAlsoIfSameTeam(config: Record<string, unknown>): boolean
   )
 }
 
+/** Parse legacy pack flag — stored only; does not gate runtime region filter. */
 export function parseFilterByUserRegion(raw: unknown): boolean {
   return raw === true || raw === 'true' || raw === 1 || raw === '1'
 }
 
+/** Read legacy pack flag from backend_config (not used for enforcement). */
 export function readFilterByUserRegion(config: Record<string, unknown>): boolean {
   return parseFilterByUserRegion(
     config.rowLevelFilterByUserRegion ??
@@ -551,6 +561,75 @@ export function mergeRegionFilter(
   return { _and: [filter, region] }
 }
 
+export async function entityHasRegionField(
+  entityApiName: string,
+): Promise<boolean> {
+  const promoted = await loadPromotedFields(entityApiName)
+  return promoted.some((field) => field.apiName === ROW_REGION_FIELD)
+}
+
+/**
+ * Region filter from verified identity. Fail closed when deny.
+ * Admin is not an implicit all-regions bypass.
+ */
+export async function applyRegionFilterIfNeeded(
+  entityApiName: string,
+  access: RecordAccess,
+  filter: Record<string, unknown> | null | undefined,
+): Promise<Record<string, unknown> | null | undefined> {
+  if (isSystemRecordAccess(access)) return filter
+  if (!(await entityHasRegionField(entityApiName))) return filter
+  const me = access.me
+  const scope = await resolveRegionScope(me)
+  if (scope.mode === 'all') return filter
+  if (scope.mode === 'deny' || !scope.regionId) {
+    throw new Error(`Permission denied: read on ${entityApiName}`)
+  }
+  return mergeRegionFilter(filter, scope.regionId)
+}
+
+/**
+ * After loading a row by id: enforce region scope for non-system callers.
+ * No-op when entity has no region_id or caller has access_all_regions.
+ */
+export async function assertRegionAccessIfNeeded(
+  entityApiName: string,
+  access: RecordAccess,
+  record: Record<string, unknown>,
+  action: 'read' | 'update' | 'delete' = 'read',
+): Promise<void> {
+  if (isSystemRecordAccess(access)) return
+  if (!(await entityHasRegionField(entityApiName))) return
+  const me = access.me
+  if (!me) {
+    throw new Error(`Permission denied: ${action} on ${entityApiName}`)
+  }
+  const scope = await resolveRegionScope(me)
+  if (scope.mode === 'all') return
+  if (scope.mode === 'deny' || !scope.regionId) {
+    throw new Error(`Permission denied: ${action} on ${entityApiName}`)
+  }
+  assertRecordRegion(me, entityApiName, record, action)
+}
+
+/**
+ * Related-row region predicate (Directus/Hasura filter shape).
+ * null = no region restriction; deny filter when scope is closed.
+ */
+export async function relatedRegionFilterIfNeeded(
+  entityApiName: string,
+  me: MeUser | null | undefined,
+): Promise<Record<string, unknown> | null> {
+  if (!me) return null
+  if (!(await entityHasRegionField(entityApiName))) return null
+  const scope = await resolveRegionScope(me)
+  if (scope.mode === 'all') return null
+  if (scope.mode === 'deny' || !scope.regionId) {
+    return { [ROW_REGION_FIELD]: { _eq: '__rls_deny__' } }
+  }
+  return { [ROW_REGION_FIELD]: { _eq: scope.regionId } }
+}
+
 /**
  * Effective region for stamp/filter from verified identity only
  * (`currentRegionId` after applyRegionContext, else `regionId`).
@@ -672,18 +751,20 @@ async function roleBypassesOwnerForAction(
 
 /**
  * When entity is owner-secured and caller is a non-admin user without View All,
- * return a filter that restricts to their rows. Otherwise return the input filter.
+ * return a filter that restricts to their rows. Always applies region scope when
+ * the entity has `region_id` (admins still need access_all_regions).
  */
 export async function applyOwnerFilterIfNeeded(
   entityApiName: string,
   access: RecordAccess,
   filter: Record<string, unknown> | null | undefined,
 ): Promise<Record<string, unknown> | null | undefined> {
-  if (bypassesRowLevelSecurity(access)) return filter
+  let next = await applyRegionFilterIfNeeded(entityApiName, access, filter)
+  if (bypassesRowLevelSecurity(access)) return next
   const mode = await resolveEntityRowLevelSecurity(entityApiName)
-  if (mode !== 'owner') return filter
+  if (mode !== 'owner') return next
   if (await roleBypassesOwnerForAction(access.me, entityApiName, 'read')) {
-    return filter
+    return next
   }
   const me = access.me
   const myId = me && typeof me.id === 'string' ? me.id.trim() : ''
@@ -692,12 +773,13 @@ export async function applyOwnerFilterIfNeeded(
   }
   const config = await resolveEntityOwnerSecurity(entityApiName)
   const peerOwnerIds = await resolveReadPeerOwnerIds(me, config)
-  return mergeOwnerFilter(filter, myId, config.readAlsoIf, { peerOwnerIds })
+  return mergeOwnerFilter(next, myId, config.readAlsoIf, { peerOwnerIds })
 }
 
 /**
- * After loading a row by id: enforce owner mode for non-admin callers.
- * No-op when entity is not owner-secured, caller is admin/system, or role has
+ * After loading a row by id: enforce region (always) then owner mode.
+ * Region is checked before owner bypass so Modify-all / admin cannot cross regions.
+ * Owner no-op when entity is not owner-secured, caller is admin/system, or role has
  * View All (read) / Modify All (update|delete).
  */
 export async function assertOwnerAccessIfNeeded(
@@ -706,6 +788,8 @@ export async function assertOwnerAccessIfNeeded(
   record: Record<string, unknown>,
   action: 'read' | 'update' | 'delete' = 'read',
 ): Promise<void> {
+  if (isSystemRecordAccess(access)) return
+  await assertRegionAccessIfNeeded(entityApiName, access, record, action)
   if (bypassesRowLevelSecurity(access)) return
   const mode = await resolveEntityRowLevelSecurity(entityApiName)
   if (mode !== 'owner') return
@@ -726,26 +810,31 @@ export async function assertOwnerAccessIfNeeded(
 }
 
 /**
- * Owner predicate for nested/related queries (M2O EXISTS, Hasura related search).
- * Returns null when no restriction applies (off, admin, View All, system).
- * Returns an impossible filter when the caller has no usable id (deny).
+ * Owner + region predicate for nested/related queries (M2O EXISTS, Hasura search).
+ * Returns null when no restriction applies (no me, RLS off + all-regions).
+ * Returns an impossible filter when the caller has no usable id / region deny.
  */
 export async function relatedOwnerFilterIfNeeded(
   entityApiName: string,
   me: MeUser | null | undefined,
 ): Promise<Record<string, unknown> | null> {
-  if (!me || isAdminMe(me)) return null
-  const mode = await resolveEntityRowLevelSecurity(entityApiName)
-  if (mode !== 'owner') return null
-  if (await roleBypassesOwnerForAction(me, entityApiName, 'read')) return null
-  const myId = typeof me.id === 'string' ? me.id.trim() : ''
-  if (!myId) {
-    // No actor id → match nothing (do not widen to all rows).
-    return { [ROW_OWNER_FIELD]: { _eq: '__rls_deny__' } }
+  let ownerPart: Record<string, unknown> | null = null
+  if (me && !isAdminMe(me)) {
+    const mode = await resolveEntityRowLevelSecurity(entityApiName)
+    if (mode === 'owner' && !(await roleBypassesOwnerForAction(me, entityApiName, 'read'))) {
+      const myId = typeof me.id === 'string' ? me.id.trim() : ''
+      if (!myId) {
+        ownerPart = { [ROW_OWNER_FIELD]: { _eq: '__rls_deny__' } }
+      } else {
+        const config = await resolveEntityOwnerSecurity(entityApiName)
+        const peerOwnerIds = await resolveReadPeerOwnerIds(me, config)
+        ownerPart = ownerOrShareEqFilter(myId, config.readAlsoIf, { peerOwnerIds })
+      }
+    }
   }
-  const config = await resolveEntityOwnerSecurity(entityApiName)
-  const peerOwnerIds = await resolveReadPeerOwnerIds(me, config)
-  return ownerOrShareEqFilter(myId, config.readAlsoIf, { peerOwnerIds })
+  const regionPart = await relatedRegionFilterIfNeeded(entityApiName, me)
+  if (ownerPart && regionPart) return { _and: [ownerPart, regionPart] }
+  return ownerPart ?? regionPart
 }
 
 const RELATED_OWNER_FILTER_MAX_DEPTH = 8
@@ -881,11 +970,11 @@ export async function assertRelatedOwnerFilterHopsSupported(
 }
 
 /**
- * SQL AND-fragment for a related-table alias (`r.owner_id = $n`).
+ * SQL AND-fragment for a related-table alias (`r.owner_id = $n` AND region).
  * `ownerColumnExpr` must already be a safe identifier/expression (not user input).
  * When `readAlsoIf` is set, OR those columns on the same alias (`r.to_user = $n`).
  * Peer read ORs `owner_id = ANY(peerOwnerIds)` (same-role / Teams).
- * Region filtering is applied in the facade list/get path (session context).
+ * Region is ANDed for scoped callers (admins still need access_all_regions).
  */
 export async function relatedOwnerSqlIfNeeded(
   entityApiName: string,
@@ -894,34 +983,163 @@ export async function relatedOwnerSqlIfNeeded(
   paramIndex: number,
   tableAlias = 'r',
 ): Promise<{ sql: string; params: unknown[] } | null> {
-  if (!me || isAdminMe(me)) return null
-  const config = await resolveEntityOwnerSecurity(entityApiName)
-  if (config.mode !== 'owner') return null
-  if (await roleBypassesOwnerForAction(me, entityApiName, 'read')) return null
-  const myId = typeof me.id === 'string' ? me.id.trim() : ''
-  if (!myId) return { sql: 'FALSE', params: [] }
-  const peerOwnerIds = await resolveReadPeerOwnerIds(me, config)
-  const parts: string[] = []
+  if (!me) return null
+
+  const andParts: string[] = []
   const params: unknown[] = []
   let nextParam = paramIndex
-  if (peerOwnerIds && peerOwnerIds.length > 0) {
-    parts.push(`(${ownerColumnExpr}) = ANY($${nextParam}::text[])`)
-    params.push(peerOwnerIds)
-    nextParam += 1
-  } else {
-    parts.push(`(${ownerColumnExpr}) = $${nextParam}`)
-    params.push(myId)
-    nextParam += 1
-  }
-  if (config.readAlsoIf.length) {
-    const shareParam = nextParam
-    params.push(myId)
-    for (const field of config.readAlsoIf) {
-      parts.push(`(${tableAlias}.${field}) = $${shareParam}`)
+
+  if (!isAdminMe(me)) {
+    const config = await resolveEntityOwnerSecurity(entityApiName)
+    if (
+      config.mode === 'owner' &&
+      !(await roleBypassesOwnerForAction(me, entityApiName, 'read'))
+    ) {
+      const myId = typeof me.id === 'string' ? me.id.trim() : ''
+      if (!myId) return { sql: 'FALSE', params: [] }
+      const peerOwnerIds = await resolveReadPeerOwnerIds(me, config)
+      const ownerParts: string[] = []
+      if (peerOwnerIds && peerOwnerIds.length > 0) {
+        ownerParts.push(`(${ownerColumnExpr}) = ANY($${nextParam}::text[])`)
+        params.push(peerOwnerIds)
+        nextParam += 1
+      } else {
+        ownerParts.push(`(${ownerColumnExpr}) = $${nextParam}`)
+        params.push(myId)
+        nextParam += 1
+      }
+      if (config.readAlsoIf.length) {
+        const shareParam = nextParam
+        params.push(myId)
+        nextParam += 1
+        for (const field of config.readAlsoIf) {
+          ownerParts.push(`(${tableAlias}.${field}) = $${shareParam}`)
+        }
+      }
+      andParts.push(
+        ownerParts.length === 1 ? ownerParts[0]! : `(${ownerParts.join(' OR ')})`,
+      )
     }
   }
+
+  if (await entityHasRegionField(entityApiName)) {
+    const scope = await resolveRegionScope(me)
+    if (scope.mode === 'deny' || (scope.mode === 'scoped' && !scope.regionId)) {
+      return { sql: 'FALSE', params: [] }
+    }
+    if (scope.mode === 'scoped' && scope.regionId) {
+      andParts.push(`(${tableAlias}.${ROW_REGION_FIELD})::text = $${nextParam}`)
+      params.push(scope.regionId)
+      nextParam += 1
+    }
+  }
+
+  if (!andParts.length) return null
   return {
-    sql: parts.length === 1 ? parts[0]! : `(${parts.join(' OR ')})`,
+    sql: andParts.length === 1 ? andParts[0]! : `(${andParts.join(' AND ')})`,
     params,
   }
+}
+
+/**
+ * AND related-row owner+region predicates into nested M2O/O2M filter hops
+ * (Hasura GraphQL where). Prevents related-field filters from oracling across
+ * regions or owners.
+ */
+export async function injectRelatedRowSecurityIntoFilter(
+  entityApiName: string,
+  filter: unknown,
+  me: MeUser | null | undefined,
+  depth = 0,
+): Promise<unknown> {
+  if (!me || depth > RELATED_OWNER_FILTER_MAX_DEPTH) return filter
+  if (Array.isArray(filter)) {
+    const out: unknown[] = []
+    for (const item of filter) {
+      out.push(
+        await injectRelatedRowSecurityIntoFilter(
+          entityApiName,
+          item,
+          me,
+          depth + 1,
+        ),
+      )
+    }
+    return out
+  }
+  if (!isPlainFilterObject(filter)) return filter
+
+  const out: Record<string, unknown> = {}
+  for (const [key, value] of Object.entries(filter)) {
+    if (key === '_and' || key === '_or' || key === '_not') {
+      out[key] = await injectRelatedRowSecurityIntoFilter(
+        entityApiName,
+        value,
+        me,
+        depth + 1,
+      )
+      continue
+    }
+    if (key.startsWith('_')) {
+      out[key] = value
+      continue
+    }
+
+    if (key.includes('.')) {
+      const [root, ...rest] = key
+        .split('.')
+        .map((part) => part.trim())
+        .filter(Boolean)
+      if (!root || !rest.length) {
+        out[key] = value
+        continue
+      }
+      const related = await relatedEntityForFilterHop(entityApiName, root)
+      if (!related) {
+        out[key] = value
+        continue
+      }
+      const nestedRaw =
+        rest.length === 1 ? { [rest[0]!]: value } : { [rest.join('.')]: value }
+      const nestedSecured = await injectRelatedRowSecurityIntoFilter(
+        related,
+        nestedRaw,
+        me,
+        depth + 1,
+      )
+      const rowSec = await relatedOwnerFilterIfNeeded(related, me)
+      const nestedWithSec =
+        rowSec && isPlainFilterObject(nestedSecured)
+          ? { _and: [nestedSecured, rowSec] }
+          : nestedSecured
+      out[root] = nestedWithSec
+      continue
+    }
+
+    if (
+      value &&
+      typeof value === 'object' &&
+      !Array.isArray(value) &&
+      !isComparisonFilterObject(value)
+    ) {
+      const related = await relatedEntityForFilterHop(entityApiName, key)
+      if (related) {
+        const nestedSecured = await injectRelatedRowSecurityIntoFilter(
+          related,
+          value,
+          me,
+          depth + 1,
+        )
+        const rowSec = await relatedOwnerFilterIfNeeded(related, me)
+        out[key] =
+          rowSec && isPlainFilterObject(nestedSecured)
+            ? { _and: [nestedSecured, rowSec] }
+            : nestedSecured
+        continue
+      }
+    }
+
+    out[key] = value
+  }
+  return out
 }

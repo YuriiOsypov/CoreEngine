@@ -642,7 +642,7 @@ onMounted(() => {
             {{
               t(
                 'setup.entityParameters.rowLevelFilterByUserRegion',
-                'Filter by user region',
+                'Filter by user region (legacy)',
               )
             }}
             <button
@@ -652,7 +652,7 @@ onMounted(() => {
                 hintTooltip(
                   t(
                     'setup.entityParameters.rowLevelFilterByUserRegionHint',
-                    'Legacy flag (kept for packs). Region stamp/filter uses verified app_users.region_id / access_all_regions (fail closed; independent of Owner RLS).',
+                    'Ignored at runtime. Region stamp/filter applies whenever this object has the system Region field, from verified home region / Access all regions (fail closed; independent of Owner RLS). Kept for pack import/export only.',
                   ),
                 )
               "

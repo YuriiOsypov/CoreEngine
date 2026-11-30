@@ -275,8 +275,9 @@ export const typeDefs = /* GraphQL */ `
     """
     rowLevelReadAlsoIfSameTeam: Boolean
     """
-    Pass true to AND filter by the current user's region; false/null to clear.
-    Ignored when rowLevelSecurity is off.
+    Legacy pack flag only — ignored at runtime. Region stamp/filter applies
+    whenever the entity has the system region_id field (fail closed from
+    verified app_users.region_id / access_all_regions).
     """
     rowLevelFilterByUserRegion: Boolean
   }

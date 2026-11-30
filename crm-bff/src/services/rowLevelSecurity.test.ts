@@ -5,6 +5,8 @@ import { SYSTEM_RECORD_ACCESS } from '../adapters/records/types.js'
 const resolveRoleOwnerBypass = vi.fn()
 const loadM2ORelations = vi.fn()
 const loadO2MRelations = vi.fn()
+const loadPromotedFields = vi.fn()
+const resolveRegionScope = vi.fn()
 
 vi.mock('./rolePermissions.js', () => ({
   resolveRoleOwnerBypass: (...args: unknown[]) => resolveRoleOwnerBypass(...args),
@@ -18,6 +20,14 @@ vi.mock('./cacheEpoch.js', () => ({
 vi.mock('../adapters/records/relations.js', () => ({
   loadM2ORelations: (...args: unknown[]) => loadM2ORelations(...args),
   loadO2MRelations: (...args: unknown[]) => loadO2MRelations(...args),
+}))
+
+vi.mock('../schema/crmStorage.js', () => ({
+  loadPromotedFields: (...args: unknown[]) => loadPromotedFields(...args),
+}))
+
+vi.mock('../auth/regionContext.js', () => ({
+  resolveRegionScope: (...args: unknown[]) => resolveRegionScope(...args),
 }))
 
 import {
@@ -97,9 +107,17 @@ function me(partial: Partial<MeUser> & { id: string }): MeUser {
     roleAdminAccess: partial.roleAdminAccess ?? false,
     canAuthorReports: partial.canAuthorReports ?? false,
     regionId: partial.regionId ?? null,
+    accessAllRegions: partial.accessAllRegions ?? false,
     mustChangePassword: partial.mustChangePassword ?? false,
   }
 }
+
+beforeEach(() => {
+  loadPromotedFields.mockReset()
+  loadPromotedFields.mockResolvedValue([])
+  resolveRegionScope.mockReset()
+  resolveRegionScope.mockResolvedValue({ mode: 'all', regionId: null })
+})
 
 describe('rowLevelSecurity parse', () => {
   it('accepts owner and treats anything else as off', () => {
@@ -270,6 +288,46 @@ describe('region criteria', () => {
     expect(() =>
       assertRecordRegion(me({ id: 'u1' }), 'patient', { region_id: 'reg-1' }),
     ).toThrow('Permission denied: read on patient')
+  })
+
+  it('folds region into assertOwnerAccessIfNeeded even for Modify all', async () => {
+    clearRowLevelSecurityCache()
+    loadPromotedFields.mockResolvedValue([{ apiName: ROW_REGION_FIELD }])
+    resolveRegionScope.mockResolvedValue({ mode: 'scoped', regionId: 'reg-1' })
+    resolveRoleOwnerBypass.mockResolvedValue({ viewAll: true, modifyAll: true })
+    await expect(
+      assertOwnerAccessIfNeeded(
+        'opportunity',
+        { me: me({ id: 'u1', regionId: 'reg-1' }) },
+        { owner_id: 'u2', region_id: 'reg-2' },
+        'update',
+      ),
+    ).rejects.toThrow('Permission denied: update on opportunity')
+    await expect(
+      assertOwnerAccessIfNeeded(
+        'opportunity',
+        { me: me({ id: 'u1', regionId: 'reg-1' }) },
+        { owner_id: 'u2', region_id: 'reg-1' },
+        'update',
+      ),
+    ).resolves.toBeUndefined()
+  })
+
+  it('ANDs region into applyOwnerFilterIfNeeded for View all roles', async () => {
+    clearRowLevelSecurityCache()
+    loadPromotedFields.mockResolvedValue([{ apiName: ROW_REGION_FIELD }])
+    resolveRegionScope.mockResolvedValue({ mode: 'scoped', regionId: 'reg-1' })
+    resolveRoleOwnerBypass.mockResolvedValue({ viewAll: true, modifyAll: false })
+    const filter = { name: { _eq: 'Acme' } }
+    await expect(
+      applyOwnerFilterIfNeeded(
+        'opportunity',
+        { me: me({ id: 'u1', regionId: 'reg-1' }) },
+        filter,
+      ),
+    ).resolves.toEqual({
+      _and: [filter, { [ROW_REGION_FIELD]: { _eq: 'reg-1' } }],
+    })
   })
 })
 

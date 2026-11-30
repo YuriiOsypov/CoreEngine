@@ -75,10 +75,26 @@ describe('regionContext', () => {
       me({ id: 'u1', regionId: 'home' }),
     )
     expect(scoped.currentRegionId).toBe('home')
+    expect(scoped.regionScope).toEqual({ mode: 'scoped', regionId: 'home' })
 
     const all = await applyRegionContext(
       me({ id: 'a1', accessAllRegions: true }),
     )
     expect(all.currentRegionId).toBeNull()
+    expect(all.regionScope).toEqual({ mode: 'all', regionId: null })
+  })
+
+  it('caches resolveRegionScope on me (one active-region query)', async () => {
+    queryMock.mockResolvedValue([{ id: 'home' }] as never)
+    const user = me({ id: 'u1', regionId: 'home' })
+    await expect(resolveRegionScope(user)).resolves.toEqual({
+      mode: 'scoped',
+      regionId: 'home',
+    })
+    await expect(resolveRegionScope(user)).resolves.toEqual({
+      mode: 'scoped',
+      regionId: 'home',
+    })
+    expect(queryMock).toHaveBeenCalledTimes(1)
   })
 })

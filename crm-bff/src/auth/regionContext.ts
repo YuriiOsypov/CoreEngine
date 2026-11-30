@@ -28,34 +28,47 @@ async function regionIsActive(regionId: string): Promise<boolean> {
   return Boolean(rows[0]?.id)
 }
 
+function cacheRegionScope(me: MeUser, scope: RegionScope): RegionScope {
+  me.regionScope = scope
+  return scope
+}
+
 /**
  * Resolve region scope from DB-backed me fields only.
+ * Caches on `me.regionScope` for the request (expand/list/rollup reuse).
  */
 export async function resolveRegionScope(
   me: MeUser | null | undefined,
 ): Promise<RegionScope> {
   if (!me) return { mode: 'deny', regionId: null }
+  if (me.regionScope) return me.regionScope
   if (me.accessAllRegions === true) {
-    return { mode: 'all', regionId: null }
+    return cacheRegionScope(me, { mode: 'all', regionId: null })
   }
   const assigned =
     typeof me.regionId === 'string' ? me.regionId.trim() : ''
-  if (!assigned) return { mode: 'deny', regionId: null }
-  if (!(await regionIsActive(assigned))) {
-    return { mode: 'deny', regionId: null }
+  if (!assigned) {
+    return cacheRegionScope(me, { mode: 'deny', regionId: null })
   }
-  return { mode: 'scoped', regionId: assigned }
+  if (!(await regionIsActive(assigned))) {
+    return cacheRegionScope(me, { mode: 'deny', regionId: null })
+  }
+  return cacheRegionScope(me, { mode: 'scoped', regionId: assigned })
 }
 
 /**
  * Attach currentRegionId from DB home region (scoped only).
  * Does not accept request-supplied region ids.
+ * Also warms `me.regionScope` so later helpers skip the active-region query.
  */
 export async function applyRegionContext(me: MeUser): Promise<MeUser> {
-  const scope = await resolveRegionScope(me)
+  // Drop any stale cache if callers clone me without clearing regionScope.
+  const next: MeUser = { ...me, regionScope: null }
+  const scope = await resolveRegionScope(next)
   return {
-    ...me,
+    ...next,
     currentRegionId: scope.mode === 'scoped' ? scope.regionId : null,
+    regionScope: scope,
   }
 }
 

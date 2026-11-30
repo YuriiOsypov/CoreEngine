@@ -17,7 +17,10 @@ import { filterM2OSearchLabelFields } from '../../m2oSearchAccess.js'
 import type { MeUser } from '../../../usersAdapter.js'
 import type { RecordsListParams, RecordsListResult } from '../../types.js'
 import { aggregateSelectFields, groupAggregateRows } from '../../groupAggregate.js'
-import { relatedOwnerFilterIfNeeded } from '../../../../services/rowLevelSecurity.js'
+import {
+  injectRelatedRowSecurityIntoFilter,
+  relatedOwnerFilterIfNeeded,
+} from '../../../../services/rowLevelSecurity.js'
 
 const LIST_SEARCH_FIELD_CAP = 16
 const M2O_SEARCH_ID_CAP = 500
@@ -879,9 +882,14 @@ export async function hasuraFindMany(
         params.access?.me,
       )
     : []
+  const securedFilter = (await injectRelatedRowSecurityIntoFilter(
+    collection,
+    params.filter ?? null,
+    params.access?.me,
+  )) as Record<string, unknown> | null
   const where = compileWhere(
     config,
-    params.filter ?? null,
+    securedFilter,
     params.includeDeleted,
     params.search,
     searchFields,
@@ -1106,14 +1114,20 @@ async function hasuraScanRows(
   params: {
     filter?: Record<string, unknown> | null
     fields: string[]
+    me?: MeUser | null
   },
 ): Promise<Record<string, unknown>[]> {
   const config = await resolveHasuraConfig(collection)
   const scalarFields = await loadScalarFieldNames(collection)
   const types = await loadHasuraFieldTypes(config)
+  const securedFilter = (await injectRelatedRowSecurityIntoFilter(
+    collection,
+    params.filter ?? null,
+    params.me,
+  )) as Record<string, unknown> | null
   const where = compileWhere(
     config,
-    params.filter ?? null,
+    securedFilter,
     false,
     null,
     scalarFields,
@@ -1200,20 +1214,28 @@ export async function hasuraAggregate(
     groupBy?: string[] | null
     filter?: Record<string, unknown> | null
     limit?: number
+    access?: { me?: MeUser | null } | null
   },
 ): Promise<Record<string, unknown>[]> {
   const aggEntries = Object.entries(options.aggregate)
   if (!aggEntries.length) {
     throw new Error('hasuraAggregate: at least one aggregate function is required')
   }
+  const me = options.access?.me ?? null
+  const securedFilter = (await injectRelatedRowSecurityIntoFilter(
+    collection,
+    options.filter ?? null,
+    me,
+  )) as Record<string, unknown> | null
 
   const groupFields = (options.groupBy ?? []).filter(
     (field): field is string => Boolean(field),
   )
   if (groupFields.length) {
     const nodes = await hasuraScanRows(collection, {
-      filter: options.filter ?? null,
+      filter: securedFilter,
       fields: aggregateSelectFields(groupFields, options.aggregate),
+      me,
     })
     return groupAggregateRows(
       nodes,
@@ -1237,15 +1259,16 @@ export async function hasuraAggregate(
     })
   if (needsClientAgg) {
     const nodes = await hasuraScanRows(collection, {
-      filter: options.filter ?? null,
+      filter: securedFilter,
       fields: aggregateSelectFields([], options.aggregate),
+      me,
     })
     return [flatAggregateRows(nodes, options.aggregate)]
   }
 
   const where = compileWhere(
     config,
-    options.filter ?? null,
+    securedFilter,
     false,
     null,
     scalarFields,

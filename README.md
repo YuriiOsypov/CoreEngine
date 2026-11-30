@@ -21,7 +21,7 @@ CoreEngine separates your **Control Plane** (schema registry, role-scoped layout
 - **No** manual share UI, role hierarchy, team-based update/delete, multi-region membership per user, **no SAML/SCIM**, no AppExchange-depth automation, **no in-product AI agents**
 - No built-in durable workflow queue — use **Activepieces (MIT)**, **n8n**, or Setup → External Flows (see [`docs/features.md`](docs/features.md))
 - Owner RLS covers “my rows / manager sees all” (Change Owner, bulk leaver transfer, inherit-owner cascade) plus optional **same-role** and **same-team** peer **read** (`resolveReadPeerOwnerIds`). Update/delete stay owner-only unless View/Modify all (see [`docs/security.md`](docs/security.md), [`docs/features.md`](docs/features.md))
-- **Regions** (site / clinic partition): system `region_id` (Lookup → regions) stamped/filtered from verified identity only — **Setup → Users** assigns a home region and/or explicit audited **Access all regions** (needed for cross-site lists/reports; **not** implied by Admin). Fail closed if neither is set. No header/UI region switcher (multi-region membership later). Independent of Owner RLS
+- **Regions** (site / clinic partition): system `region_id` stamped/filtered from verified identity only (**Setup → Users** home region and/or audited **Access all regions**; **not** implied by Admin). Fail closed if neither is set. Enforced in shared owner helpers (lists, get-by-id, update/delete/restore/hard-delete, files, rollups, related filters/search) — legacy Setup flag `rowLevelFilterByUserRegion` is pack-only and ignored at runtime. Unique indexes lead with `region_id` + `NULLS NOT DISTINCT`. Upgrade migrate seeds **Default**, backfills legacy NULL rows/users, and grants all-regions to platform admins ([`docs/upgrading.md`](docs/upgrading.md#regions-teams--multi-site-upgrade)). No header/UI region switcher yet. Independent of Owner RLS
 - Scheduler / Message outbox: prefer one BFF process; details in [`docs/features.md`](docs/features.md)
 
 **Not trying to be:** Twenty-style SDK CRM, Retool canvases, inbox/calendar CRM, full ERP accounting (see Frappe note), enterprise sharing hierarchies / SAML/SCIM, or a mature multi-tenant SaaS community yet.
@@ -34,7 +34,7 @@ CoreEngine separates your **Control Plane** (schema registry, role-scoped layout
 |------|------------|----------|--------|--------|------------|
 | Custom objects + relationships | Strong | Excellent | Strong | Query existing data | Excellent |
 | Role layouts, list filters, object CRUD, field-level tiers | Strong (UX + BFF); owner RLS + View/Modify all; Teams peer read + Regions; no manual share yet | Strong | Strong object ACL | Build separate UIs | Excellent |
-| Owner / row-level access | Opt-in owner RLS + View/Modify all + Change Owner + bulk leaver transfer + inherit-owner cascade + same-role / same-team peer read; Regions from DB identity (`region_id` / `access_all_regions`, fail closed) | Record / sharing rules | Org plan: row-level; free self-host: field-level roles | App logic | Sharing rules / teams / hierarchy |
+| Owner / row-level access | Opt-in owner RLS + View/Modify all + Change Owner + bulk leaver transfer + inherit-owner cascade + same-role / same-team peer read; Regions from DB identity (`region_id` / `access_all_regions`, fail closed; shared helpers + upgrade backfill) | Record / sharing rules | Org plan: row-level; free self-host: field-level roles | App logic | Sharing rules / teams / hierarchy |
 | SSO (OIDC) / MFA | OIDC via external IdP; MFA on IdP; no SAML/SCIM | Auth plugins / IdP | OIDC/SAML SSO on **Organization** plan (cloud *and* self-hosted) | Product-dependent | Full |
 | CRM pipeline | Sales starter pack | Build / plugins | Strong | Build it | Excellent |
 | Campaign → promo pricing | Built-in | Build it | Custom objects | Build it | Custom / AppExchange |
@@ -107,7 +107,7 @@ npm run ui             # http://127.0.0.1:4100
 | [`docs/features.md`](docs/features.md) | Capability overview, builders, automation, documents, packs |
 | [`docs/fields-and-search.md`](docs/fields-and-search.md) | String vs Text lengths; Indexed vs full-text (GIN) list search |
 | [`docs/domain-packs.md`](docs/domain-packs.md) | Vertical packs matrix, apply/export, building your own |
-| [`docs/security.md`](docs/security.md) | Auth, object ACL, field sensitivity, owner RLS, Teams peer read, Regions (DB identity / access_all_regions, fail closed), Change Owner, deployment checklist |
+| [`docs/security.md`](docs/security.md) | Auth, object ACL, field sensitivity, owner RLS, Teams peer read, Regions (DB identity / access_all_regions / shared helpers, fail closed), Change Owner, deployment checklist |
 | [`docs/compliance-posture.md`](docs/compliance-posture.md) | Audit / retention / encryption expectations — **not** a GDPR/HIPAA certification |
 | [`docs/setup.md`](docs/setup.md) | Docker / local install, environment, scripts, CI |
 | [`docs/oidc-sso.md`](docs/oidc-sso.md) | External OIDC IdP (Keycloak, Auth0, Entra, …) |
@@ -116,7 +116,7 @@ npm run ui             # http://127.0.0.1:4100
 | [`docs/n8n-bff-flows.md`](docs/n8n-bff-flows.md) | Setup → External Flows + GraphQL write-back (n8n / Activepieces) |
 | [`docs/mcp.md`](docs/mcp.md) | Opt-in BFF MCP: `ce_mcp_…` (default read), which writes need approval, prompt-injection warning, FLS, HTTPS, in-process rate limit |
 | [`docs/environment-snapshot.md`](docs/environment-snapshot.md) | Environment manager: snapshot API, `APP_ENV=sandbox`, sibling `coreEngine-env` (seed / diff / config-only deploy) |
-| [`docs/upgrading.md`](docs/upgrading.md) | Pull → migrate → rebuild |
+| [`docs/upgrading.md`](docs/upgrading.md) | Pull → migrate → rebuild; Regions Default backfill + admin all-regions grant |
 | [`docs/backup-restore.md`](docs/backup-restore.md) | Postgres dump / restore |
 | [`docs/generate-document-api.md`](docs/generate-document-api.md) | Automation `generateDocument` |
 | [`docs/custom-blocks.md`](docs/custom-blocks.md) | `registerCustomBlock` extensions |

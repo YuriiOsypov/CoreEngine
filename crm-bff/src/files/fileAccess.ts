@@ -9,6 +9,7 @@ import { resolveRecordsStore } from '../adapters/records/registry.js'
 import { assertMeEntityPermission } from '../services/rolePermissions.js'
 import {
   ROW_OWNER_FIELD,
+  ROW_REGION_FIELD,
   assertOwnerAccessIfNeeded,
 } from '../services/rowLevelSecurity.js'
 
@@ -73,10 +74,9 @@ export async function assertFileReadable(
   const row = await findFile(id, loadFields)
   if (!row) throw new Error(`File not found: ${id}`)
 
-  if (me.adminAccess || me.roleAdminAccess) return row
-
   const parents = await parentRefsForFile(id, row)
   if (!parents.length) {
+    if (me.adminAccess || me.roleAdminAccess) return row
     const uploader = uploadedById(row)
     if (uploader && uploader === String(me.id)) return row
     throw new Error('Permission denied: read on files')
@@ -85,7 +85,7 @@ export async function assertFileReadable(
   for (const parent of parents) {
     try {
       await assertMeEntityPermission(me, parent.collection, 'read')
-      // Entity ACL is not enough when the parent is owner-secured.
+      // Entity ACL is not enough when the parent is owner/region-secured.
       if (parent.recordId) {
         await findOneRecord(parent.collection, parent.recordId, ['id'], { me })
       }
@@ -132,10 +132,9 @@ export async function assertFileWritable(
   const row = await findFile(id, ['parent_collection', 'parent_record_id', 'uploaded_by'])
   if (!row) throw new Error(`File not found: ${id}`)
 
-  if (me.adminAccess || me.roleAdminAccess) return row
-
   const parents = await parentRefsForFile(id, row)
   if (!parents.length) {
+    if (me.adminAccess || me.roleAdminAccess) return row
     const uploader = uploadedById(row)
     if (uploader && uploader === String(me.id)) return row
     throw new Error('Permission denied: update on files')
@@ -173,11 +172,14 @@ async function assertParentRecordWritable(
   })
   const id = String(recordId || '').trim()
   if (!id) return
-  if (me.adminAccess || me.roleAdminAccess) return
   const store = await resolveRecordsStore(collection)
   let record: Record<string, unknown> | null = null
   try {
-    record = await store.findOne(collection, id, ['id', ROW_OWNER_FIELD])
+    record = await store.findOne(collection, id, [
+      'id',
+      ROW_OWNER_FIELD,
+      ROW_REGION_FIELD,
+    ])
   } catch {
     record = null
   }
