@@ -6,8 +6,11 @@ import {
   applyRolePreview,
   type AuthContextWithPreview,
 } from './rolePreview.js'
+import { applyRegionContext } from './regionContext.js'
 
-export type AuthContext = AuthContextWithPreview
+export type AuthContext = AuthContextWithPreview & {
+  regionId?: string | null
+}
 
 export const PASSWORD_CHANGE_REQUIRED = 'Password change required'
 
@@ -48,8 +51,11 @@ export async function requireAuthenticatedUser(
     throw new Error('Authentication required')
   }
   assertNoPendingPasswordChange(me, options)
-  if (options?.applyRolePreview === false) return me
-  return applyRolePreview(me, ctx.rolePreview)
+  let next = me
+  if (options?.applyRolePreview !== false) {
+    next = await applyRolePreview(next, ctx.rolePreview)
+  }
+  return applyRegionContext(next, ctx.regionId)
 }
 
 /** Setup / registry / admin ops — admin Bearer JWT required. */

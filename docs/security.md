@@ -21,7 +21,9 @@ Vulnerability reporting: [`SECURITY.md`](../SECURITY.md). Support: [`SUPPORT.md`
 | Rep sees only own Accounts / Opportunities | Owner row security **on** for those objects; Rep has Read/Update (no View all) |
 | Manager sees everyone’s book / reassigns a leaver’s rows | Same objects; Manager gets **View all** + **Modify all**, then **Change Owner** per record (cascades `inheritOwnerFrom` children). Admin: Setup → Users → **Transfer records** for bulk leaver handoff |
 | Recipient can open Messages sent to them | Owner RLS on `message` + **Also grant read if** → `to_user` (Sales pack seeds this) |
-| Peer queue (all Sales Reps read each other’s rows) | **Also grant read if same role as owner** on that object (coarser than future Teams) |
+| Peer queue (all Sales Reps read each other’s rows) | **Also grant read if same role as owner** on that object (coarser than Teams) |
+| Doctor + nurse share one book | Setup → Teams; enable **Also grant read if same team as owner** |
+| Multi-site / clinic partition | Setup → Regions; assign non-admin home region; header **Region** switcher; system `region_id` stamped/filtered from session context |
 | Hide salary / cost from most roles | Mark field Restricted/Confidential; grant Sensitive read/edit only on trusted roles |
 | SSO with IdP MFA | Enable OIDC; set `AUTH_LOCAL_LOGIN_ENABLED=false` so local password cannot bypass IdP MFA |
 
@@ -55,11 +57,13 @@ Vulnerability reporting: [`SECURITY.md`](../SECURITY.md). Support: [`SUPPORT.md`
 - **Change Owner:** record action + `updateRecord` with `owner_id` (one row). Allowed for **Modify all** / admin / system, and for the **current owner**. The new id must be an **active** `app_users` row (`is_active`, `backend_user_id` or id); typos and deactivated users are rejected. Unauthorized reassignment returns **Permission denied** (it is not dropped). Activity/revision audit includes the new `owner_id`. **`inheritOwnerFrom`** copies parent owner on **create**, and parent Change Owner **cascades** to existing children that inherit from that parent (recursive). **Bulk leaver transfer:** Setup → Users → Transfer records (admin GraphQL `transferOwnedRecords`) moves all owner-secured rows from a user (may be inactive) to an active user; parent updates cascade children. Teams / manual sharing remain later — this is the SMB handoff path ahead of those.
 - Managers with Modify all are not limited to “edit others’ fields while leaving ownership stranded.”
 - **Also grant read if** (`rowLevelReadAlsoIf`): UUID/M2O → Users fields (e.g. Message `to_user`). Matching users may **read**; update/delete stay owner-only.
-- **Also grant read if same role as owner** (`rowLevelReadAlsoIfSameRole`): peers with the owner’s app Role may **read**. Coarser than a future Teams object.
+- **Also grant read if same role as owner** (`rowLevelReadAlsoIfSameRole`): peers with the owner’s app Role may **read**. Coarser than Teams. BFF resolves peers via `resolveReadPeerOwnerIds` → `owner_id IN peerOwnerIds` (no second filter path).
+- **Also grant read if same team as owner** (`rowLevelReadAlsoIfSameTeam`): Setup → Teams membership; teammates may **read**. Additive with same-role (union in `resolveReadPeerOwnerIds`).
+- **Region context** (system `region_id` + `X-Region-Id`): stamped on create from the session current region; list/get filtered when a current region is selected. Independent of Owner RLS. Admins are not assigned a home region and may switch to any region or leave “All regions”. Non-admins use their home `app_users.region_id` (multi-region membership later).
 - **Typical setup:** Reps = Read/Update (owner filter). Managers = same CRUD **plus View all** (and **Modify all** if needed). Platform admins bypass.
 - **Enforced:** list, get-by-id, update, soft-delete, restore, aggregates, live rollups, M2O list search (Supabase/Hasura), file read/write on parent records, generateDocument source access. Directus applies owner filters on the queried object itself; nested/dotted filters that hop through an owner-secured related object are **refused** (Directus cannot AND a related-row owner predicate the way Supabase/Hasura M2O search can).
 - **Bypass:** admins; `SYSTEM_RECORD_ACCESS`; role **View all** / **Modify all** (still need Read / Update / Delete).
-- **Not yet (after leaver transfer / cascade):** Teams / membership subsets, manual share UI, role hierarchy, criteria sharing rules, or list-selection bulk Change Owner. Role list filters/views are UX-only. Directus has no related-row owner filter implementation (fail closed instead).
+- **Not yet (after leaver transfer / cascade):** multi-region membership per user, manual share UI, role hierarchy, or list-selection bulk Change Owner. Role list filters/views are UX-only. Directus has no related-row owner filter implementation (fail closed instead).
 - **n8n / Activepieces / automation:** any active app user JWT works for record APIs. Seed helper defaults to non-admin **Integration**. With owner RLS on, creates stamp `owner_id` to that user.
 - **Tests:** `crm-bff/src/services/rowLevelSecurity.test.ts`, `fieldSecurity.test.ts`, `resolverAccessPolicy.test.ts`.
 
@@ -74,7 +78,7 @@ No open high-priority FLS/ACL gaps. Buyer notes:
 
 - **Record automations** — Setup → Automations are **trusted server policy** (like formulas/rollups). create/update/delete/open `setFields` apply after the caller passes object Update + owner RLS; caller FLS does not block automation keys. **`notify`** is toast-only. Automation definition changes go to `config_audits`.
 - **FLS cache** — Setup field/role writes call `clearFieldSecurityCache()` (DB epoch); peers reload on next request. In-memory TTL is a fallback only.
-- **Owner RLS “Not yet”** — Teams / membership subsets, manual share UI, role hierarchy, criteria sharing (bulk leaver transfer + inherit-owner cascade are shipped; see Owner row security above). Directus related-row owner filters are fail-closed, not implemented.
+- **Owner RLS “Not yet”** — manual share UI, role hierarchy, general criteria sharing beyond user region (Teams peer-read + region filter are shipped; see Owner row security above). Directus related-row owner filters are fail-closed, not implemented.
 
 Keep Confidential data on objects with tight object ACL / owner RLS. Config history: GraphQL `configAudits` or DB `public.config_audits`.
 
@@ -90,7 +94,7 @@ Keep Confidential data on objects with tight object ACL / owner RLS. Config hist
 | **Presets / dashboards** | Non-admins see global + own-user / own-role presets; dashboards/panels scoped like layoutSettings (`role_id` null or matching role). |
 | **Object ACL** | Per-role CRUD matrix. Missing Read blocks the object on API paths. |
 | **Field tiers** | Sensitivity `0` / `1` / `2` + per-role max read/edit. Production refuses to start if sensitivity columns are missing. |
-| **Owner row security** | Opt-in `owner_id` + optional read-share / same-role read. Managers: View all / Modify all. Bulk leaver transfer + inherit-owner cascade. No Teams object yet. |
+| **Owner row security** | Opt-in `owner_id` + optional read-share / same-role / Teams peer read + optional region AND. Managers: View all / Modify all. Bulk leaver transfer + inherit-owner cascade. |
 | **Document render** | Worker thread + hard kill on timeout; V8 heap/stack `resourceLimits`; `DOC_RENDER_*` caps. Uses published `@docengine/pdf-renderer`; CoreEngine CI runs `crm-bff` `npm run test:docengine-render` against the lockfile pin. |
 | **Hasura / Directus** | Optional record backends — keep admin consoles / secrets off public networks. Clients talk to the BFF only. Directus: nested/dotted filters through owner-secured related objects are refused (no related-row owner filter). Prefer Supabase/Hasura when owner RLS + relation filters are required. |
 | **Scheduler** | In-process with **Postgres advisory locks** per task + Message **SKIP LOCKED** claim (lease + provider idempotency key; past-lease → `manual_review`, no auto-resend). Prefer **one** BFF with `TASK_SCHEDULER_ENABLED=true`; disable on replicas. Durable multi-instance queue (pg-boss / Graphile Worker) is planned. |

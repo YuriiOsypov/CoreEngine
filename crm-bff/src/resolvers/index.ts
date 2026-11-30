@@ -124,15 +124,33 @@ import {
 } from '../services/fieldSecurity.js'
 import {
   assertOwnerAccessIfNeeded,
+  parseFilterByUserRegion,
   parseInheritOwnerFrom,
   parseReadAlsoIf,
   parseReadAlsoIfSameRole,
+  parseReadAlsoIfSameTeam,
   parseRowLevelSecurity,
+  readFilterByUserRegion,
   readInheritOwnerFrom,
   readReadAlsoIf,
   readReadAlsoIfSameRole,
+  readReadAlsoIfSameTeam,
   readRowLevelSecurity,
 } from '../services/rowLevelSecurity.js'
+import {
+  createAppTeam,
+  deleteAppTeam,
+  listAppTeamsAdmin,
+  replaceTeamMembers,
+  updateAppTeam,
+} from '../services/teamAdminService.js'
+import {
+  createAppRegion,
+  deleteAppRegion,
+  listAppRegionsAdmin,
+  updateAppRegion,
+} from '../services/regionAdminService.js'
+import { listAvailableRegionIdsForMe } from '../auth/regionContext.js'
 import type { MeUser } from '../adapters/usersAdapter.js'
 import { clearCrmStorageCache } from '../schema/crmStorage.js'
 import {
@@ -175,6 +193,8 @@ export type GraphQlAuthContext = {
   authorization: string | null
   /** Admin-only View as role (`X-Role-Preview`); applied to ACL / field security. */
   rolePreview: string | null
+  /** Session current region (`X-Region-Id`). */
+  regionId: string | null
   /** Client IP / forwarded key for public rate limits. */
   clientKey: string
 }
@@ -355,6 +375,8 @@ function mapEntityBase(row: Record<string, unknown>, language?: string | null) {
     inheritOwnerFrom: readInheritOwnerFrom(backendConfig),
     rowLevelReadAlsoIf: readReadAlsoIf(backendConfig),
     rowLevelReadAlsoIfSameRole: readReadAlsoIfSameRole(backendConfig),
+    rowLevelReadAlsoIfSameTeam: readReadAlsoIfSameTeam(backendConfig),
+    rowLevelFilterByUserRegion: readFilterByUserRegion(backendConfig),
     internal: readInternal(backendConfig),
     __language: language ?? null,
     __apiName: String(row.api_name),
@@ -920,6 +942,24 @@ export const resolvers = {
       })
     },
 
+    appTeamsAdmin: async (
+      _: unknown,
+      __: unknown,
+      ctx: GraphQlAuthContext,
+    ) => {
+      await requireAdminAccess(ctx)
+      return listAppTeamsAdmin()
+    },
+
+    appRegionsAdmin: async (
+      _: unknown,
+      __: unknown,
+      ctx: GraphQlAuthContext,
+    ) => {
+      await requireAdminAccess(ctx)
+      return listAppRegionsAdmin()
+    },
+
     rolePermissions: async (
       _: unknown,
       args: { roleId: string },
@@ -980,17 +1020,40 @@ export const resolvers = {
       const previewRaw =
         typeof ctx.rolePreview === 'string' ? ctx.rolePreview.trim() : ''
       if (!previewRaw || !(me.adminAccess || me.roleAdminAccess)) {
-        return { ...me, rolePreviewActorId: null }
+        return {
+          ...me,
+          currentRegionId: me.currentRegionId ?? null,
+          rolePreviewActorId: null,
+        }
       }
       try {
         const previewed = await applyRolePreview(me, previewRaw)
         return {
           ...me,
+          currentRegionId: me.currentRegionId ?? null,
           rolePreviewActorId: previewed.id ?? null,
         }
       } catch {
-        return { ...me, rolePreviewActorId: null }
+        return {
+          ...me,
+          currentRegionId: me.currentRegionId ?? null,
+          rolePreviewActorId: null,
+        }
       }
+    },
+
+    availableRegions: async (
+      _: unknown,
+      __: unknown,
+      ctx: GraphQlAuthContext,
+    ) => {
+      const me = await requireAuthenticatedUser(ctx)
+      const ids = await listAvailableRegionIdsForMe(me)
+      if (!ids.length) return []
+      const regions = await listAppRegionsAdmin()
+      return regions.filter(
+        (region) => region.isActive && ids.includes(region.id),
+      )
     },
 
     users: async (
@@ -1835,6 +1898,8 @@ export const resolvers = {
           inheritOwnerFrom?: string | null
           rowLevelReadAlsoIf?: string[] | null
           rowLevelReadAlsoIfSameRole?: boolean | null
+          rowLevelReadAlsoIfSameTeam?: boolean | null
+          rowLevelFilterByUserRegion?: boolean | null
         }
       },
       ctx: GraphQlAuthContext,
@@ -1869,6 +1934,14 @@ export const resolvers = {
         input.rowLevelReadAlsoIfSameRole === undefined
           ? undefined
           : parseReadAlsoIfSameRole(input.rowLevelReadAlsoIfSameRole)
+      const rowLevelReadAlsoIfSameTeam =
+        input.rowLevelReadAlsoIfSameTeam === undefined
+          ? undefined
+          : parseReadAlsoIfSameTeam(input.rowLevelReadAlsoIfSameTeam)
+      const rowLevelFilterByUserRegion =
+        input.rowLevelFilterByUserRegion === undefined
+          ? undefined
+          : parseFilterByUserRegion(input.rowLevelFilterByUserRegion)
 
       const beforeRows = await query(
         `SELECT * FROM public.entities WHERE api_name = $1 AND deleted_at IS NULL LIMIT 1`,
@@ -1890,6 +1963,8 @@ export const resolvers = {
         inheritOwnerFrom: beforeMapped.inheritOwnerFrom,
         rowLevelReadAlsoIf: beforeMapped.rowLevelReadAlsoIf,
         rowLevelReadAlsoIfSameRole: beforeMapped.rowLevelReadAlsoIfSameRole,
+        rowLevelReadAlsoIfSameTeam: beforeMapped.rowLevelReadAlsoIfSameTeam,
+        rowLevelFilterByUserRegion: beforeMapped.rowLevelFilterByUserRegion,
       }
 
       const after = {
@@ -1906,6 +1981,8 @@ export const resolvers = {
         inheritOwnerFrom,
         rowLevelReadAlsoIf,
         rowLevelReadAlsoIfSameRole,
+        rowLevelReadAlsoIfSameTeam,
+        rowLevelFilterByUserRegion,
       }
       await updateEntityMeta(entityApiName, after)
       clearCrmStorageCache()
@@ -2083,6 +2160,7 @@ export const resolvers = {
           firstName?: string | null
           lastName?: string | null
           roleId?: string | null
+          regionId?: string | null
           password?: string | null
           isActive?: boolean | null
         }
@@ -2099,6 +2177,7 @@ export const resolvers = {
         after: {
           email: args.input.email,
           roleId: args.input.roleId,
+          regionId: args.input.regionId,
           isActive: args.input.isActive,
           passwordSet: Boolean(args.input.password),
         },
@@ -2115,6 +2194,7 @@ export const resolvers = {
           firstName?: string | null
           lastName?: string | null
           roleId?: string | null
+          regionId?: string | null
           isActive?: boolean | null
         }
       },
@@ -2131,6 +2211,134 @@ export const resolvers = {
         after: { ...(args.input ?? {}), id },
       })
       return updated
+    },
+
+    createAppTeam: async (
+      _: unknown,
+      args: { input: { name: string; isActive?: boolean | null } },
+      ctx: GraphQlAuthContext,
+    ) => {
+      const me = await requireAdminAccess(ctx)
+      const created = await createAppTeam(args.input)
+      await recordConfigAudit(me, {
+        action: 'CREATE',
+        resourceType: 'team',
+        resourceKey: String(created.id),
+        summary: `Created team ${created.name}`,
+        after: { name: created.name, isActive: created.isActive },
+      })
+      return created
+    },
+
+    updateAppTeam: async (
+      _: unknown,
+      args: {
+        id: string
+        input: { name?: string | null; isActive?: boolean | null }
+      },
+      ctx: GraphQlAuthContext,
+    ) => {
+      const me = await requireAdminAccess(ctx)
+      const id = String(args.id)
+      const updated = await updateAppTeam(id, args.input ?? {})
+      await recordConfigAudit(me, {
+        action: 'UPDATE',
+        resourceType: 'team',
+        resourceKey: id,
+        summary: `Updated team ${id}`,
+        after: { ...(args.input ?? {}), id },
+      })
+      return updated
+    },
+
+    deleteAppTeam: async (
+      _: unknown,
+      args: { id: string },
+      ctx: GraphQlAuthContext,
+    ) => {
+      const me = await requireAdminAccess(ctx)
+      const id = String(args.id)
+      const ok = await deleteAppTeam(id)
+      await recordConfigAudit(me, {
+        action: 'DELETE',
+        resourceType: 'team',
+        resourceKey: id,
+        summary: `Deleted team ${id}`,
+      })
+      return ok
+    },
+
+    replaceTeamMembers: async (
+      _: unknown,
+      args: { teamId: string; userIds: string[] },
+      ctx: GraphQlAuthContext,
+    ) => {
+      const me = await requireAdminAccess(ctx)
+      const teamId = String(args.teamId)
+      const updated = await replaceTeamMembers(teamId, args.userIds ?? [])
+      await recordConfigAudit(me, {
+        action: 'REPLACE',
+        resourceType: 'team_members',
+        resourceKey: teamId,
+        summary: `Replaced members for team ${teamId}`,
+        after: { teamId, userIds: updated.memberUserIds },
+      })
+      return updated
+    },
+
+    createAppRegion: async (
+      _: unknown,
+      args: { input: { name: string; isActive?: boolean | null } },
+      ctx: GraphQlAuthContext,
+    ) => {
+      const me = await requireAdminAccess(ctx)
+      const created = await createAppRegion(args.input)
+      await recordConfigAudit(me, {
+        action: 'CREATE',
+        resourceType: 'region',
+        resourceKey: String(created.id),
+        summary: `Created region ${created.name}`,
+        after: { name: created.name, isActive: created.isActive },
+      })
+      return created
+    },
+
+    updateAppRegion: async (
+      _: unknown,
+      args: {
+        id: string
+        input: { name?: string | null; isActive?: boolean | null }
+      },
+      ctx: GraphQlAuthContext,
+    ) => {
+      const me = await requireAdminAccess(ctx)
+      const id = String(args.id)
+      const updated = await updateAppRegion(id, args.input ?? {})
+      await recordConfigAudit(me, {
+        action: 'UPDATE',
+        resourceType: 'region',
+        resourceKey: id,
+        summary: `Updated region ${id}`,
+        after: { ...(args.input ?? {}), id },
+      })
+      return updated
+    },
+
+    deleteAppRegion: async (
+      _: unknown,
+      args: { id: string },
+      ctx: GraphQlAuthContext,
+    ) => {
+      const me = await requireAdminAccess(ctx)
+      const id = String(args.id)
+      const ok = await deleteAppRegion(id)
+      await recordConfigAudit(me, {
+        action: 'DELETE',
+        resourceType: 'region',
+        resourceKey: id,
+        summary: `Deleted region ${id}`,
+      })
+      return ok
     },
 
     setAppUserPassword: async (

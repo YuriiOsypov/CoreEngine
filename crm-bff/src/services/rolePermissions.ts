@@ -1,6 +1,7 @@
 import { query, withTransaction } from '../db/pool.js'
 import { PASSWORD_CHANGE_REQUIRED } from '../auth/accessGuards.js'
 import { applyRolePreview } from '../auth/rolePreview.js'
+import { applyRegionContext } from '../auth/regionContext.js'
 import { fetchMe, type MeUser } from '../adapters/usersAdapter.js'
 import { REGISTRY_PLATFORM_ENTITIES } from '../schema/platformEntities.js'
 import { isUsersAssetCollection } from '../users/userNames.js'
@@ -493,10 +494,13 @@ export async function assertMeEntityPermission(
     throw new Error(`Permission denied: ${action} on ${entity}`)
   }
 
-  // Picker assets: authenticated read only for users/roles (writes need matrix).
+  // Picker assets: authenticated read only for users/roles/regions (writes need matrix).
   // `files` is intentionally excluded — list/browse needs matrix can_read or
   // dedicated assertFileReadable / recordFiles (parent) paths.
-  if (action === 'read' && (entity === 'users' || entity === 'roles')) {
+  if (
+    action === 'read' &&
+    (entity === 'users' || entity === 'roles' || entity === 'regions')
+  ) {
     return me
   }
 
@@ -534,7 +538,7 @@ export async function assertMeEntityPermission(
  */
 export async function readableEntityNames(me: MeUser): Promise<Set<string> | null> {
   if (me.adminAccess || me.roleAdminAccess) return null
-  const out = new Set<string>(['users', 'roles'])
+  const out = new Set<string>(['users', 'roles', 'regions'])
   const roleRef = String(me.roleId || '').trim()
   if (!roleRef) return out
   const rows = await query<{ entity_api_name: string }>(
@@ -586,14 +590,21 @@ export async function visibleSchemaEntityNames(me: MeUser): Promise<Set<string> 
  * Admins bypass. Missing permission row = deny.
  */
 export async function assertEntityPermission(
-  ctx: { authorization: string | null; rolePreview?: string | null } | undefined,
+  ctx:
+    | {
+        authorization: string | null
+        rolePreview?: string | null
+        regionId?: string | null
+      }
+    | undefined,
   entityApiName: string,
   action: PermissionAction,
   options?: EntityPermissionOptions,
 ): Promise<MeUser> {
   const me = await fetchMe({ authorization: ctx?.authorization ?? null })
   const effective = await applyRolePreview(me, ctx?.rolePreview)
-  return assertMeEntityPermission(effective, entityApiName, action, options)
+  const withRegion = await applyRegionContext(effective, ctx?.regionId)
+  return assertMeEntityPermission(withRegion, entityApiName, action, options)
 }
 
 /** Entities list for permission matrix UI (excludes PLATFORM / system objects). */

@@ -18,6 +18,8 @@ export interface AppUserAdminDto {
   lastName: string | null
   roleId: string | null
   roleName: string | null
+  regionId: string | null
+  regionName: string | null
   isActive: boolean
   hasPassword: boolean
 }
@@ -39,6 +41,7 @@ export interface CreateAppUserInput {
   firstName?: string | null
   lastName?: string | null
   roleId?: string | null
+  regionId?: string | null
   password?: string | null
   isActive?: boolean | null
 }
@@ -48,6 +51,7 @@ export interface UpdateAppUserInput {
   firstName?: string | null
   lastName?: string | null
   roleId?: string | null
+  regionId?: string | null
   isActive?: boolean | null
 }
 
@@ -74,6 +78,8 @@ const APP_USERS_ADMIN_QUERY = /* GraphQL */ `
       lastName
       roleId
       roleName
+      regionId
+      regionName
       isActive
       hasPassword
     }
@@ -122,6 +128,8 @@ const CREATE_APP_USER = /* GraphQL */ `
       lastName
       roleId
       roleName
+      regionId
+      regionName
       isActive
       hasPassword
     }
@@ -138,6 +146,8 @@ const UPDATE_APP_USER = /* GraphQL */ `
       lastName
       roleId
       roleName
+      regionId
+      regionName
       isActive
       hasPassword
     }

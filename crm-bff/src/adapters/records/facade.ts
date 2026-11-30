@@ -5,7 +5,9 @@ import {
   isRolesAssetCollection,
 } from '../../roles/roleNames.js'
 import { isUsersAssetCollection } from '../../users/userNames.js'
+import { isRegionsAssetCollection } from '../../regions/regionNames.js'
 import { listRoles } from '../../services/rolesService.js'
+import { listRegionAssets } from '../../services/regionAdminService.js'
 import { listUsers, updateUserProfile } from '../usersAdapter.js'
 import { findFile, findFiles, listFiles, listRecordFiles } from '../filesAdapter.js'
 import { assertMeEntityPermission } from '../../services/rolePermissions.js'
@@ -76,8 +78,12 @@ import {
 import {
   applyOwnerFilterIfNeeded,
   assertOwnerAccessIfNeeded,
+  assertRecordRegion,
+  mergeRegionFilter,
   ownerAccessCheckFields,
+  readMeRegionId,
   readRecordOwnerId,
+  ROW_REGION_FIELD,
 } from '../../services/rowLevelSecurity.js'
 import {
   assertInheritOwnerParentImmutable,
@@ -194,6 +200,67 @@ function stripClientAuditUserFields(
   return next
 }
 
+/** Clients never set region_id — stamped from session current region. */
+async function stripClientRegionField(
+  entityApiName: string,
+  data: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  if (!(ROW_REGION_FIELD in data)) return data
+  const promoted = await loadPromotedFields(entityApiName)
+  if (!promoted.some((field) => field.apiName === ROW_REGION_FIELD)) return data
+  const next = { ...data }
+  delete next[ROW_REGION_FIELD]
+  return next
+}
+
+async function entityHasRegionField(entityApiName: string): Promise<boolean> {
+  const promoted = await loadPromotedFields(entityApiName)
+  return promoted.some((field) => field.apiName === ROW_REGION_FIELD)
+}
+
+/**
+ * When the caller has a current region and the object has region_id,
+ * AND-filter to that region (independent of Owner RLS).
+ * Admins with no current region selected see all regions.
+ */
+async function applyRegionFilterIfNeeded(
+  entityApiName: string,
+  access: RecordAccess,
+  filter: Record<string, unknown> | null | undefined,
+): Promise<Record<string, unknown> | null | undefined> {
+  if (isSystemRecordAccess(access)) return filter
+  const me = access.me
+  if (!me) return filter
+  if (me.adminAccess || me.roleAdminAccess) {
+    const regionId = readMeRegionId(me)
+    if (!regionId) return filter
+    if (!(await entityHasRegionField(entityApiName))) return filter
+    return mergeRegionFilter(filter, regionId)
+  }
+  const regionId = readMeRegionId(me)
+  if (!regionId) return filter
+  if (!(await entityHasRegionField(entityApiName))) return filter
+  return mergeRegionFilter(filter, regionId)
+}
+
+async function assertRegionAccessIfNeeded(
+  entityApiName: string,
+  access: RecordAccess,
+  record: Record<string, unknown>,
+  action: 'read' | 'update' | 'delete' = 'read',
+): Promise<void> {
+  if (isSystemRecordAccess(access)) return
+  const me = access.me
+  if (!me) return
+  const regionId = readMeRegionId(me)
+  // Admin with no region context: no region assert.
+  if ((me.adminAccess || me.roleAdminAccess) && !regionId) return
+  if (!regionId) return
+  if (!(await entityHasRegionField(entityApiName))) return
+  // Null region on legacy rows: deny when context is set.
+  assertRecordRegion(me, entityApiName, record, action)
+}
+
 /**
  * Effective user for **owner_id** under View-as-role (`me.id` = sample user).
  * Fall back to `actorUserId` (real session / audit actor).
@@ -242,6 +309,7 @@ async function stampAuditUsers(
   mode: 'create' | 'update',
   actorUserId?: string | null,
   ownerUserId?: string | null,
+  regionId?: string | null,
 ): Promise<Record<string, unknown>> {
   const actor =
     typeof actorUserId === 'string' && actorUserId.trim()
@@ -251,6 +319,8 @@ async function stampAuditUsers(
     typeof ownerUserId === 'string' && ownerUserId.trim()
       ? ownerUserId.trim()
       : actor
+  const region =
+    typeof regionId === 'string' && regionId.trim() ? regionId.trim() : ''
   const nowIso = new Date().toISOString()
   const promoted = await loadPromotedFields(entityApiName)
   const names = new Set(promoted.map((field) => field.apiName))
@@ -264,11 +334,12 @@ async function stampAuditUsers(
     next.date_updated = nowIso
   }
 
-  if (!actor && !owner) return next
+  if (!actor && !owner && !region) return next
 
   if (mode === 'create') {
     if (names.has('user_created') && actor) next.user_created = actor
     if (names.has('owner_id') && owner) next.owner_id = owner
+    if (names.has(ROW_REGION_FIELD) && region) next[ROW_REGION_FIELD] = region
     if (names.has('user_updated') && actor) next.user_updated = actor
   } else if (names.has('user_updated') && actor) {
     next.user_updated = actor
@@ -789,6 +860,43 @@ async function findManyUserAssets(
   return { nodes, totalCount: nodes.length }
 }
 
+function projectRegionNode(
+  region: Record<string, unknown>,
+  fields?: string[] | null,
+): Record<string, unknown> {
+  if (!fields?.length) return region
+  const out: Record<string, unknown> = {}
+  for (const field of fields) {
+    const base = field.split('.')[0]
+    if (base && base in region) out[base] = region[base]
+  }
+  if (!('id' in out)) out.id = region.id
+  return out
+}
+
+async function findManyRegionAssets(
+  params: RecordsListParams = {},
+): Promise<RecordsListResult> {
+  const ids = idsFromFilter(params.filter ?? null)
+  const search = String(params.search || '').trim() || null
+  const requested =
+    params.limit != null && params.limit >= 0
+      ? params.limit
+      : ids.length
+        ? Math.max(ids.length, 1)
+        : 100
+  const nodes = await listRegionAssets({
+    ids: ids.length ? ids : null,
+    search,
+    includeInactive: ids.length > 0,
+    limit: requested,
+  })
+  return {
+    nodes: nodes.map((row) => projectRegionNode(row, params.fields)),
+    totalCount: nodes.length,
+  }
+}
+
 function normalizeEntityApiName(entity: string): string {
   if (isFormRolesEntity(entity)) return FORM_ROLES_ENTITY
   return entity
@@ -837,6 +945,9 @@ export async function findManyRecords(
   if (isUsersAssetCollection(entity)) {
     return findManyUserAssets(params)
   }
+  if (isRegionsAssetCollection(entity)) {
+    return findManyRegionAssets(params)
+  }
   const apiName = await resolveEntity(entity)
   const store = await resolveRecordsStore(apiName)
   const me = params.access.me
@@ -844,10 +955,15 @@ export async function findManyRecords(
   if (me) {
     await assertReadableQuery(me, apiName, { filter: params.filter, sort: params.sort })
   }
-  const securedFilter = await applyOwnerFilterIfNeeded(
+  const ownerFilter = await applyOwnerFilterIfNeeded(
     apiName,
     params.access,
     params.filter,
+  )
+  const securedFilter = await applyRegionFilterIfNeeded(
+    apiName,
+    params.access,
+    ownerFilter,
   )
   const fields = filterReadableFieldPaths(params.fields, fieldAccess)
   const storeParams = {
@@ -904,6 +1020,16 @@ export async function findOneRecord(
     if (!row) throw new Error(`User not found: ${id}`)
     return row
   }
+  if (isRegionsAssetCollection(entity)) {
+    const rows = await listRegionAssets({
+      ids: [String(id)],
+      includeInactive: true,
+      limit: 1,
+    })
+    const row = rows[0]
+    if (!row) throw new Error(`Region not found: ${id}`)
+    return projectRegionNode(row, fields)
+  }
   const apiName = await resolveEntity(entity)
   const store = await resolveRecordsStore(apiName)
   const fieldAccess = await resolveFieldAccess(access.me, apiName)
@@ -918,6 +1044,7 @@ export async function findOneRecord(
   const storeFields = await physicalStoreFields(apiName, fetchFields)
   const record = await store.findOne(apiName, id, storeFields)
   await assertOwnerAccessIfNeeded(apiName, access, record, 'read')
+  await assertRegionAccessIfNeeded(apiName, access, record, 'read')
   const [expanded] = await expandRecordRelations(apiName, [record], access, readable)
   const [withRollups] = await attachLiveRollupsOnRead(
     apiName,
@@ -1021,7 +1148,11 @@ export async function createRecord(
     apiName,
     stripClientAuditUserFields(dataForWrite),
   )
-  const strippedRollups = await stripRollupWrites(apiName, withoutClientAudit)
+  const withoutClientRegion = await stripClientRegionField(
+    apiName,
+    withoutClientAudit,
+  )
+  const strippedRollups = await stripRollupWrites(apiName, withoutClientRegion)
   const stripped = await stripAutoNumberWrites(apiName, strippedRollups)
   const withDefaults = await applyFieldDefaultsOnCreate(apiName, stripped)
   const withFormulas = await applyFormulasOnWrite(apiName, withDefaults, null)
@@ -1051,12 +1182,17 @@ export async function createRecord(
       ownerStampId,
       requestedOwnerId,
     )
+    // Always stamp session current region when the system field exists.
+    const stampRegionId = readMeRegionId(
+      isSystemRecordAccess(options.access) ? null : options.access.me,
+    )
     const parentData = await stampAuditUsers(
       apiName,
       o2m.parentData,
       'create',
       auditStampId,
       ownerUserId,
+      stampRegionId,
     )
     try {
       const created = await store.create(apiName, parentData, null)
@@ -1154,6 +1290,7 @@ export async function updateRecord(
   }
   if (existing) {
     await assertOwnerAccessIfNeeded(apiName, options.access, existing, 'update')
+    await assertRegionAccessIfNeeded(apiName, options.access, existing, 'update')
   } else {
     // Missing row: still run owner gate so attackers cannot probe via update.
     await assertOwnerAccessIfNeeded(
@@ -1168,7 +1305,11 @@ export async function updateRecord(
     apiName,
     stripClientAuditUserFields(dataForWrite),
   )
-  const strippedRollups = await stripRollupWrites(apiName, withoutClientAudit)
+  const withoutClientRegion = await stripClientRegionField(
+    apiName,
+    withoutClientAudit,
+  )
+  const strippedRollups = await stripRollupWrites(apiName, withoutClientRegion)
   const stripped = await stripAutoNumberWrites(apiName, strippedRollups)
   const withFormulas = await applyFormulasOnWrite(apiName, stripped, existing)
   const automationResult = await applyRecordAutomations(
@@ -1351,6 +1492,7 @@ export async function softDeleteRecord(
   }
   if (existing) {
     await assertOwnerAccessIfNeeded(apiName, options.access, existing, 'delete')
+    await assertRegionAccessIfNeeded(apiName, options.access, existing, 'delete')
   } else {
     await assertOwnerAccessIfNeeded(
       apiName,
@@ -1533,10 +1675,15 @@ export async function aggregateRecords(
       aggregate: options.aggregate,
     })
   }
-  const securedFilter = await applyOwnerFilterIfNeeded(
+  const ownerFilter = await applyOwnerFilterIfNeeded(
     apiName,
     access,
     options.filter,
+  )
+  const securedFilter = await applyRegionFilterIfNeeded(
+    apiName,
+    access,
+    ownerFilter,
   )
   const store = await resolveRecordsStore(apiName)
   return store.aggregate(apiName, {

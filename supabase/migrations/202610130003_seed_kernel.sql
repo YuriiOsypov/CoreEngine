@@ -120,6 +120,18 @@ INSERT INTO public.entities (
     'PLATFORM',
     '{"internal":true}'::jsonb,
     false
+  ),
+  (
+    'cccccccc-cccc-4ccc-8ccc-cccccccc0007'::uuid,
+    'regions',
+    'Regions',
+    'map',
+    false,
+    'Platform',
+    '{{name}}',
+    'PLATFORM',
+    '{"internal":true}'::jsonb,
+    true
   )
 ON CONFLICT (api_name) DO UPDATE SET
   label = EXCLUDED.label,

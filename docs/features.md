@@ -7,9 +7,10 @@ Product surface for operators and implementers. For security layers see [`securi
 | Area | CoreEngine today |
 |------|------------------|
 | **Workflow engine** | Partial — flow **keys** + handlers (HTTP / update record), record-automation **conditions**, Setup → **Tasks**. Visual multi-step designer lives in **n8n** or **Activepieces** (MIT). |
-| **Permissions** | Partial — layered BFF security (auth → object CRUD → field sensitivity → owner row security + read-share). Layouts/nav are UX only. No manual share / Teams / hierarchy. See [`security.md`](./security.md). |
-| **Owner transfer** | Change Owner on record pages (per row) with activity/revision audit; parent Change Owner **cascades** to `inheritOwnerFrom` children; Setup → Users **Transfer records** bulk-reassigns a leaver’s owner-secured rows (admin). Teams / manual sharing still later. |
-| **Teams / peer groups** | **Open** — MVP peer-queue read uses **same Role as owner**. True Teams subsets are future work. |
+| **Permissions** | Partial — layered BFF security (auth → object CRUD → field sensitivity → owner row security + read-share / Teams / region). Layouts/nav are UX only. No manual share / hierarchy. See [`security.md`](./security.md). |
+| **Owner transfer** | Change Owner on record pages (per row) with activity/revision audit; parent Change Owner **cascades** to `inheritOwnerFrom` children; Setup → Users **Transfer records** bulk-reassigns a leaver’s owner-secured rows (admin). Manual share still later. |
+| **Teams / peer groups** | **Partial** — Setup → Teams membership + entity flag **Also grant read if same team as owner** (peer read via `resolveReadPeerOwnerIds`). Same-role peer read remains. Update/delete stay owner-only. |
+| **Regions** | **Partial** — System `region_id` on objects; session **Region** switcher (`X-Region-Id`); stamp/filter from current region (not Owner-RLS-gated). Admins unassigned (switch any / all). Non-admins: one home region (multi-region later). |
 | **Authentication** | Partial — local JWT + optional **OIDC**. MFA on IdP. No SAML/SCIM. See [`oidc-sso.md`](./oidc-sso.md). |
 | **Version control** | Partial — domain packs in git (`platform:export-pack` / `apply-pack`). No in-app config revision UI. |
 | **Application builder** | Yes — Object Manager, Form / Record Page / list / tree designers, dashboards, role-scoped navigation, reports. |

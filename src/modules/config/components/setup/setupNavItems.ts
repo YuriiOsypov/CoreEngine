@@ -87,6 +87,20 @@ export const SETUP_NAV_GROUPS: SetupNavGroupDef[] = [
         to: '/setup/roles',
         adminOnly: true,
       },
+      {
+        id: 'teams',
+        labelKey: 'setup.teamsTab',
+        defaultLabel: 'Teams',
+        to: '/setup/teams',
+        adminOnly: true,
+      },
+      {
+        id: 'regions',
+        labelKey: 'setup.regionsTab',
+        defaultLabel: 'Regions',
+        to: '/setup/regions',
+        adminOnly: true,
+      },
     ],
   },
   {
@@ -235,6 +249,12 @@ export function isSetupNavItemActive(path: string, itemTo: string): boolean {
   }
   if (itemTo === '/setup/roles') {
     return path.startsWith('/setup/roles')
+  }
+  if (itemTo === '/setup/teams') {
+    return path.startsWith('/setup/teams')
+  }
+  if (itemTo === '/setup/regions') {
+    return path.startsWith('/setup/regions')
   }
   if (itemTo === '/setup/navigation') {
     return path.startsWith('/setup/navigation')

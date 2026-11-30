@@ -447,6 +447,8 @@ const messages = {
     projectsTab: 'Шаблони проєктів',
     usersTab: 'Користувачі',
     rolesTab: 'Ролі',
+    teamsTab: 'Команди',
+    regionsTab: 'Регіони',
     navigationTab: 'Навігація',
     tasksTab: 'Завдання',
     flowsTab: 'Зовнішні потоки',

@@ -1689,13 +1689,41 @@ function templateShapeFromBody(body: Record<string, unknown>): DocTemplateShape 
   }
 }
 
+/**
+ * DocEngine 0.0.106 stores absolute paths bare (`item_price_price_group`).
+ * Legacy `$payload…` table sources must be rewritten before parse, or dotted
+ * column paths (`$item.group`) resolve as the last segment only.
+ */
+function canonicalizeStoredAbsolutePaths(
+  mapping: Record<string, unknown>,
+): Record<string, unknown> {
+  const visit = (value: unknown): unknown => {
+    if (typeof value === 'string') {
+      const trimmed = value.trim()
+      if (!trimmed || !isAbsolutePayloadPath(trimmed)) return value
+      const bare = stripPayloadRoot(trimmed)
+      return bare || value
+    }
+    if (Array.isArray(value)) return value.map((entry) => visit(entry))
+    if (value && typeof value === 'object') {
+      const out: Record<string, unknown> = {}
+      for (const [key, nested] of Object.entries(value as Record<string, unknown>)) {
+        out[key] = visit(nested)
+      }
+      return out
+    }
+    return value
+  }
+  return visit(mapping) as Record<string, unknown>
+}
+
 function mappingSpecFromStored(
   mapping: Record<string, unknown>,
   template: DocTemplateShape,
 ): FieldMappingSpec {
   if (isDocFieldMappingResult(mapping)) {
     const rules = parseMappingResultToRules(
-      mapping,
+      canonicalizeStoredAbsolutePaths(mapping),
       (template.blocks ?? []) as never,
       (template.fieldSchemas ?? {}) as never,
     )
@@ -2793,7 +2821,7 @@ export async function fieldMappingToEditorSpec(
 
   if (isDocFieldMappingResult(mapping)) {
     const rules = parseMappingResultToRules(
-      mapping,
+      canonicalizeStoredAbsolutePaths(mapping),
       (template.blocks ?? []) as never,
       (template.fieldSchemas ?? {}) as never,
     )

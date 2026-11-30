@@ -94,6 +94,16 @@ const configRoutes: RouteRecordRaw[] = [
         component: () => import('@/modules/config/components/setup/SetupRolesTab.vue'),
       },
       {
+        path: 'teams',
+        name: 'setup-teams',
+        component: () => import('@/modules/config/components/setup/SetupTeamsTab.vue'),
+      },
+      {
+        path: 'regions',
+        name: 'setup-regions',
+        component: () => import('@/modules/config/components/setup/SetupRegionsTab.vue'),
+      },
+      {
         path: 'navigation',
         name: 'setup-navigation',
         component: () => import('@/modules/config/pages/NavigationSetupPage.vue'),

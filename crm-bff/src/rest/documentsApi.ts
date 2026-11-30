@@ -6,6 +6,7 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import type { MeUser } from '../adapters/usersAdapter.js'
 import { requireAuthenticatedUser } from '../auth/accessGuards.js'
+import { readRegionContextHeader } from '../auth/regionContext.js'
 import { readRolePreviewHeader } from '../auth/rolePreview.js'
 import {
   DOCUMENTS_GENERATE_STUB_CODE,
@@ -34,6 +35,9 @@ export async function registerDocumentsRestApi(
       me = await requireAuthenticatedUser({
         authorization: authHeaderFromRequest(request),
         rolePreview: readRolePreviewHeader(
+          request.headers as Record<string, unknown>,
+        ),
+        regionId: readRegionContextHeader(
           request.headers as Record<string, unknown>,
         ),
       })

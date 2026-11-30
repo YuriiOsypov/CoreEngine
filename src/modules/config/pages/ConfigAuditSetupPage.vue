@@ -48,6 +48,12 @@ const resourceTypeOptions = computed(() => [
     value: 'role_permissions',
   },
   { label: t('setup.configAudit.typeUser', 'User'), value: 'user' },
+  { label: t('setup.configAudit.typeTeam', 'Team'), value: 'team' },
+  {
+    label: t('setup.configAudit.typeTeamMembers', 'Team members'),
+    value: 'team_members',
+  },
+  { label: t('setup.configAudit.typeRegion', 'Region'), value: 'region' },
   { label: t('setup.configAudit.typeLayout', 'Layout'), value: 'layout' },
   {
     label: t('setup.configAudit.typeOrgSetting', 'Org setting'),

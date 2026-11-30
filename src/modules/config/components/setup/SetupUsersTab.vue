@@ -18,6 +18,10 @@ import {
   type AppRoleAdminDto,
   type AppUserAdminDto,
 } from '@/core/graphql/userAdminApi'
+import {
+  fetchAppRegionsAdmin,
+  type AppRegionAdminDto,
+} from '@/core/graphql/regionAdminApi'
 import { readCurrentUserBridge } from '@/core/graphql/currentUserApi'
 import { formatUserLabel } from '@/modules/entities/utils/recordDisplay'
 import SetupPageHeader from './SetupPageHeader.vue'
@@ -30,6 +34,7 @@ const saving = ref(false)
 const isAdmin = ref(false)
 const users = ref<AppUserAdminDto[]>([])
 const roles = ref<AppRoleAdminDto[]>([])
+const regions = ref<AppRegionAdminDto[]>([])
 const searchQuery = ref('')
 const includeInactive = ref(true)
 const dialogVisible = ref(false)
@@ -45,6 +50,7 @@ const form = reactive({
   firstName: '',
   lastName: '',
   roleId: null as string | null,
+  regionId: null as string | null,
   password: '',
   isActive: true,
 })
@@ -60,6 +66,20 @@ const roleOptions = computed(() =>
     value: role.id,
   })),
 )
+
+const regionOptions = computed(() =>
+  regions.value
+    .filter((region) => region.isActive)
+    .map((region) => ({
+      label: region.name,
+      value: region.id,
+    })),
+)
+
+const selectedRoleIsAdmin = computed(() => {
+  if (!form.roleId) return false
+  return Boolean(roles.value.find((role) => role.id === form.roleId)?.isAdmin)
+})
 
 const transferToOptions = computed(() => {
   const fromId = transferFromUser.value?.id
@@ -115,17 +135,20 @@ async function load(): Promise<void> {
     if (!isAdmin.value) {
       users.value = []
       roles.value = []
+      regions.value = []
       return
     }
-    const [nextUsers, nextRoles] = await Promise.all([
+    const [nextUsers, nextRoles, nextRegions] = await Promise.all([
       fetchAppUsersAdmin({
         search: null,
         includeInactive: includeInactive.value,
       }),
       fetchAppRolesAdmin(),
+      fetchAppRegionsAdmin(),
     ])
     users.value = nextUsers
     roles.value = nextRoles
+    regions.value = nextRegions
   } catch (err) {
     showError(err, t('setup.users.loadError', 'Failed to load users'))
   } finally {
@@ -139,6 +162,7 @@ function openCreate(): void {
   form.firstName = ''
   form.lastName = ''
   form.roleId = roles.value[0]?.id ?? null
+  form.regionId = null
   form.password = ''
   form.isActive = true
   dialogVisible.value = true
@@ -150,6 +174,7 @@ function openEdit(user: AppUserAdminDto): void {
   form.firstName = user.firstName || ''
   form.lastName = user.lastName || ''
   form.roleId = user.roleId
+  form.regionId = user.regionId || null
   form.password = ''
   form.isActive = user.isActive
   dialogVisible.value = true
@@ -212,12 +237,14 @@ async function save(): Promise<void> {
   if (!form.email.trim()) return
   saving.value = true
   try {
+    const regionId = form.regionId?.trim() || null
     if (editingId.value) {
       await updateAppUser(editingId.value, {
         email: form.email.trim(),
         firstName: form.firstName.trim() || null,
         lastName: form.lastName.trim() || null,
         roleId: form.roleId,
+        regionId,
         isActive: form.isActive,
       })
     } else {
@@ -231,6 +258,7 @@ async function save(): Promise<void> {
         firstName: form.firstName.trim() || null,
         lastName: form.lastName.trim() || null,
         roleId: form.roleId,
+        regionId,
         password: form.password || null,
         isActive: form.isActive,
       })
@@ -389,6 +417,17 @@ onMounted(() => {
         </template>
       </Column>
       <Column
+        field="regionName"
+        :header="t('setup.users.columnRegion', 'Region')"
+        sortable
+        style="width: 10rem"
+        header-style="width: 10rem"
+      >
+        <template #body="{ data }">
+          {{ data.regionName || '—' }}
+        </template>
+      </Column>
+      <Column
         field="isActive"
         :header="t('setup.users.columnActive', 'Active')"
         style="width: 6rem"
@@ -500,6 +539,36 @@ onMounted(() => {
             show-clear
             class="w-full"
             :placeholder="t('setup.users.selectRole', 'Select role')"
+          />
+        </div>
+        <div
+          v-if="!selectedRoleIsAdmin"
+          class="flex flex-col gap-1"
+        >
+          <label class="inline-flex items-center gap-1">
+            {{ t('setup.users.columnRegion', 'Region') }}
+            <button
+              type="button"
+              class="p-0 border-none bg-transparent text-muted-color cursor-help"
+              v-tooltip.bottom="
+                t(
+                  'setup.users.regionHint',
+                  'Home region for this user (MVP). Admins are not assigned a region — they switch region in the header. Multi-region membership comes later.',
+                )
+              "
+              :aria-label="t('common.moreInfo', 'More information')"
+            >
+              i
+            </button>
+          </label>
+          <Select
+            v-model="form.regionId"
+            :options="regionOptions"
+            option-label="label"
+            option-value="value"
+            show-clear
+            class="w-full"
+            :placeholder="t('setup.users.selectRegion', 'Select region')"
           />
         </div>
         <div

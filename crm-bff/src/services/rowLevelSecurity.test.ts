@@ -30,17 +30,26 @@ import {
   CACHE_TTL_MS,
   clearRowLevelSecurityCache,
   mergeOwnerFilter,
+  normalizePeerOwnerIds,
   ownerEqFilter,
   parseInheritOwnerFrom,
   parseReadAlsoIf,
+  parseFilterByUserRegion,
   parseReadAlsoIfSameRole,
+  parseReadAlsoIfSameTeam,
   parseRowLevelSecurity,
+  readFilterByUserRegion,
   readInheritOwnerFrom,
   readReadAlsoIf,
   readReadAlsoIfSameRole,
+  readReadAlsoIfSameTeam,
   readRecordOwnerId,
   readRowLevelSecurity,
+  resolveReadPeerOwnerIds,
   ROW_OWNER_FIELD,
+  ROW_REGION_FIELD,
+  mergeRegionFilter,
+  assertRecordRegion,
 } from './rowLevelSecurity.js'
 import { query } from '../db/pool.js'
 
@@ -66,6 +75,9 @@ vi.mock('../db/pool.js', () => ({
         },
       ]
     }
+    if (String(sql).includes('app_team_members')) {
+      return [{ actor_id: 'u1' }, { actor_id: 'u3' }]
+    }
     if (String(sql).includes('app_users')) {
       return [{ actor_id: 'u1' }, { actor_id: 'u2' }]
     }
@@ -84,6 +96,7 @@ function me(partial: Partial<MeUser> & { id: string }): MeUser {
     roleName: partial.roleName ?? null,
     roleAdminAccess: partial.roleAdminAccess ?? false,
     canAuthorReports: partial.canAuthorReports ?? false,
+    regionId: partial.regionId ?? null,
     mustChangePassword: partial.mustChangePassword ?? false,
   }
 }
@@ -128,6 +141,19 @@ describe('rowLevelSecurity parse', () => {
     ).toBe(true)
     expect(readReadAlsoIfSameRole({})).toBe(false)
   })
+
+  it('parses team peer and region filter flags', () => {
+    expect(parseReadAlsoIfSameTeam(true)).toBe(true)
+    expect(readReadAlsoIfSameTeam({ rowLevelReadAlsoIfSameTeam: true })).toBe(
+      true,
+    )
+    expect(readReadAlsoIfSameTeam({})).toBe(false)
+    expect(parseFilterByUserRegion(true)).toBe(true)
+    expect(
+      readFilterByUserRegion({ rowLevelFilterByUserRegion: true }),
+    ).toBe(true)
+    expect(readFilterByUserRegion({})).toBe(false)
+  })
 })
 
 describe('mergeOwnerFilter', () => {
@@ -151,10 +177,10 @@ describe('mergeOwnerFilter', () => {
     })
   })
 
-  it('uses owner_id _in peer ids when same-role peers are provided', () => {
+  it('uses owner_id _in peer ids when peerOwnerIds are provided', () => {
     expect(
       mergeOwnerFilter(null, 'u1', ['to_user'], {
-        sameRolePeerIds: ['u1', 'u2'],
+        peerOwnerIds: ['u1', 'u2'],
       }),
     ).toEqual({
       _or: [
@@ -162,6 +188,88 @@ describe('mergeOwnerFilter', () => {
         { to_user: { _eq: 'u1' } },
       ],
     })
+  })
+})
+
+describe('normalizePeerOwnerIds / resolveReadPeerOwnerIds', () => {
+  beforeEach(() => {
+    clearRowLevelSecurityCache()
+  })
+
+  it('trims and dedupes peer owner ids', () => {
+    expect(normalizePeerOwnerIds([' u1 ', 'u2', 'u1', '', null as unknown as string])).toEqual([
+      'u1',
+      'u2',
+    ])
+    expect(normalizePeerOwnerIds(null)).toEqual([])
+  })
+
+  it('returns null when same-role peer read is off', async () => {
+    await expect(
+      resolveReadPeerOwnerIds(me({ id: 'u1', roleId: 'sales-rep' }), {
+        readAlsoIfSameRole: false,
+        readAlsoIfSameTeam: false,
+      }),
+    ).resolves.toBeNull()
+  })
+
+  it('loads same-role peers when enabled', async () => {
+    await expect(
+      resolveReadPeerOwnerIds(me({ id: 'u1', roleId: 'sales-rep' }), {
+        readAlsoIfSameRole: true,
+        readAlsoIfSameTeam: false,
+      }),
+    ).resolves.toEqual(['u1', 'u2'])
+  })
+
+  it('loads team peers when enabled', async () => {
+    await expect(
+      resolveReadPeerOwnerIds(me({ id: 'u1', roleId: 'sales-rep' }), {
+        readAlsoIfSameRole: false,
+        readAlsoIfSameTeam: true,
+      }),
+    ).resolves.toEqual(['u1', 'u3'])
+  })
+
+  it('unions same-role and team peers', async () => {
+    await expect(
+      resolveReadPeerOwnerIds(me({ id: 'u1', roleId: 'sales-rep' }), {
+        readAlsoIfSameRole: true,
+        readAlsoIfSameTeam: true,
+      }),
+    ).resolves.toEqual(['u1', 'u2', 'u3'])
+  })
+})
+
+describe('region criteria', () => {
+  it('merges region_id into filters', () => {
+    expect(mergeRegionFilter(null, 'reg-1')).toEqual({
+      [ROW_REGION_FIELD]: { _eq: 'reg-1' },
+    })
+    expect(
+      mergeRegionFilter({ [ROW_OWNER_FIELD]: { _eq: 'u1' } }, 'reg-1'),
+    ).toEqual({
+      _and: [
+        { [ROW_OWNER_FIELD]: { _eq: 'u1' } },
+        { [ROW_REGION_FIELD]: { _eq: 'reg-1' } },
+      ],
+    })
+  })
+
+  it('asserts matching region and denies mismatch / missing', () => {
+    expect(() =>
+      assertRecordRegion(me({ id: 'u1', regionId: 'reg-1' }), 'patient', {
+        region_id: 'reg-1',
+      }),
+    ).not.toThrow()
+    expect(() =>
+      assertRecordRegion(me({ id: 'u1', regionId: 'reg-1' }), 'patient', {
+        region_id: 'reg-2',
+      }),
+    ).toThrow('Permission denied: read on patient')
+    expect(() =>
+      assertRecordRegion(me({ id: 'u1' }), 'patient', { region_id: 'reg-1' }),
+    ).toThrow('Permission denied: read on patient')
   })
 })
 
@@ -220,7 +328,7 @@ describe('assertRecordOwner', () => {
     ).toThrow('Permission denied: update on message')
   })
 
-  it('allows read for same-role peers but not update', () => {
+  it('allows read for peer owners but not update', () => {
     expect(() =>
       assertRecordOwner(
         me({ id: 'u1', roleId: 'sales-rep' }),
@@ -228,7 +336,7 @@ describe('assertRecordOwner', () => {
         { owner_id: 'u2' },
         'read',
         [],
-        { sameRolePeerIds: ['u1', 'u2'] },
+        { peerOwnerIds: ['u1', 'u2'] },
       ),
     ).not.toThrow()
     expect(() =>
@@ -238,7 +346,7 @@ describe('assertRecordOwner', () => {
         { owner_id: 'u2' },
         'update',
         [],
-        { sameRolePeerIds: ['u1', 'u2'] },
+        { peerOwnerIds: ['u1', 'u2'] },
       ),
     ).toThrow('Permission denied: update on message')
   })

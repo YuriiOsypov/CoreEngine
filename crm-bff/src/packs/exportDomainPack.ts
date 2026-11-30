@@ -245,6 +245,12 @@ export async function exportDomainPack(
     if (backendConfig.rowLevelReadAlsoIfSameRole === true) {
       packBackend.rowLevelReadAlsoIfSameRole = true
     }
+    if (backendConfig.rowLevelReadAlsoIfSameTeam === true) {
+      packBackend.rowLevelReadAlsoIfSameTeam = true
+    }
+    if (backendConfig.rowLevelFilterByUserRegion === true) {
+      packBackend.rowLevelFilterByUserRegion = true
+    }
     if (
       Array.isArray(backendConfig.automations) &&
       backendConfig.automations.length

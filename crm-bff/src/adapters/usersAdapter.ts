@@ -33,6 +33,16 @@ export interface MeUser {
   roleAdminAccess: boolean
   /** Admin or role.can_author_reports — may author own-role report settings. */
   canAuthorReports: boolean
+  /**
+   * Assigned home region on `app_users` (MVP allow-list for non-admins).
+   * Admins should remain null — they use session context instead.
+   */
+  regionId?: string | null
+  /**
+   * Effective session region (`X-Region-Id`), used to stamp/filter `region_id`.
+   * Independent of Owner RLS.
+   */
+  currentRegionId?: string | null
   /** From app_user_credentials — blocks API until changed (except change-password / me). */
   mustChangePassword: boolean
   /**
@@ -87,6 +97,8 @@ function emptyMe(): MeUser {
     roleName: null,
     roleAdminAccess: false,
     canAuthorReports: false,
+    regionId: null,
+    currentRegionId: null,
     mustChangePassword: false,
   }
 }

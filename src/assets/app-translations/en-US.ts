@@ -445,6 +445,8 @@ const messages = {
     projectsTab: 'Project Templates',
     usersTab: 'Users',
     rolesTab: 'Roles',
+    teamsTab: 'Teams',
+    regionsTab: 'Regions',
     navigationTab: 'Navigation',
     tasksTab: 'Tasks',
     flowsTab: 'External Flows',

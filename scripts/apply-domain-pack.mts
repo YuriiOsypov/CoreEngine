@@ -467,11 +467,9 @@ const platformDoc = existsSync(platformPath)
 console.log(`Applying domain pack: ${manifest.label} (${manifest.id})`)
 
 const packEntityNames: string[] = []
+const packEntities = entitiesDoc.entities ?? []
 
-for (const entity of entitiesDoc.entities ?? []) {
-  const apiName = entity.apiName.trim().toLowerCase()
-  packEntityNames.push(apiName)
-
+function packEntityBackendOpts(entity: PackEntity) {
   const rowLevelSecurity =
     entity.backendConfig && 'rowLevelSecurity' in entity.backendConfig
       ? entity.backendConfig.rowLevelSecurity
@@ -492,6 +490,26 @@ for (const entity of entitiesDoc.entities ?? []) {
     entity.backendConfig && 'rowLevelReadAlsoIfSameRole' in entity.backendConfig
       ? entity.backendConfig.rowLevelReadAlsoIfSameRole
       : undefined
+  return {
+    rowLevelSecurity,
+    defaultFieldSensitivity,
+    inheritOwnerFrom,
+    rowLevelReadAlsoIf,
+    rowLevelReadAlsoIfSameRole,
+  }
+}
+
+// Pass 1: create/sync every entity shell first so M2O targets exist before fields.
+for (const entity of packEntities) {
+  const apiName = entity.apiName.trim().toLowerCase()
+  packEntityNames.push(apiName)
+  const {
+    rowLevelSecurity,
+    defaultFieldSensitivity,
+    inheritOwnerFrom,
+    rowLevelReadAlsoIf,
+    rowLevelReadAlsoIfSameRole,
+  } = packEntityBackendOpts(entity)
 
   if (await entityExists(apiName)) {
     console.log(`  entity exists: ${apiName} (sync meta)`)
@@ -545,6 +563,11 @@ for (const entity of entitiesDoc.entities ?? []) {
       })
     }
   }
+}
+
+// Pass 2: fields / name / retire / automations (relations can resolve across the pack).
+for (const entity of packEntities) {
+  const apiName = entity.apiName.trim().toLowerCase()
 
   for (const field of entity.fields ?? []) {
     const fieldApi = field.apiName.trim().toLowerCase()

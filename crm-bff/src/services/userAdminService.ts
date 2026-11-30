@@ -6,6 +6,8 @@ import {
   revokeAllRefreshTokensForUser,
 } from '../auth/localAuth.js'
 import { seedFullPermissionsForRole } from './rolePermissions.js'
+import { assertRegionExists } from './regionAdminService.js'
+import { clearRowLevelSecurityCache } from './rowLevelSecurity.js'
 
 export interface AppRoleAdmin {
   id: string
@@ -24,6 +26,8 @@ export interface AppUserAdmin {
   lastName: string | null
   roleId: string | null
   roleName: string | null
+  regionId: string | null
+  regionName: string | null
   isActive: boolean
   hasPassword: boolean
 }
@@ -45,6 +49,7 @@ export interface CreateAppUserInput {
   firstName?: string | null
   lastName?: string | null
   roleId?: string | null
+  regionId?: string | null
   password?: string | null
   isActive?: boolean | null
 }
@@ -54,6 +59,7 @@ export interface UpdateAppUserInput {
   firstName?: string | null
   lastName?: string | null
   roleId?: string | null
+  regionId?: string | null
   isActive?: boolean | null
 }
 
@@ -221,6 +227,8 @@ export async function listAppUsersAdmin(options?: {
     last_name: string | null
     role_id: string | null
     role_name: string | null
+    region_id: string | null
+    region_name: string | null
     is_active: boolean
     has_password: boolean
   }>(
@@ -232,10 +240,13 @@ export async function listAppUsersAdmin(options?: {
        u.last_name,
        u.role_id::text AS role_id,
        r.name AS role_name,
+       u.region_id::text AS region_id,
+       rg.name AS region_name,
        u.is_active,
        (c.user_id IS NOT NULL) AS has_password
      FROM public.app_users u
      LEFT JOIN public.app_roles r ON r.id = u.role_id
+     LEFT JOIN public.app_regions rg ON rg.id = u.region_id
      LEFT JOIN public.app_user_credentials c ON c.user_id = u.id
      WHERE ${where.join(' AND ')}
      ORDER BY u.first_name NULLS LAST, u.last_name NULLS LAST, u.email NULLS LAST`,
@@ -250,6 +261,8 @@ export async function listAppUsersAdmin(options?: {
     lastName: row.last_name,
     roleId: row.role_id,
     roleName: row.role_name,
+    regionId: row.region_id,
+    regionName: row.region_name,
     isActive: Boolean(row.is_active),
     hasPassword: Boolean(row.has_password),
   }))
@@ -279,6 +292,16 @@ async function assertEmailAvailable(
   if (rows[0]) throw new Error(`Email already in use: ${email}`)
 }
 
+async function roleIsAdmin(roleId: string | null): Promise<boolean> {
+  if (!roleId) return false
+  const rows = await query<{ is_admin: boolean }>(
+    `SELECT COALESCE(is_admin, false) AS is_admin
+     FROM public.app_roles WHERE id = $1::uuid LIMIT 1`,
+    [roleId],
+  )
+  return Boolean(rows[0]?.is_admin)
+}
+
 export async function createAppUser(input: CreateAppUserInput): Promise<AppUserAdmin> {
   const email = normalizeEmail(String(input.email || ''))
   if (!email) throw new Error('Email is required')
@@ -286,6 +309,10 @@ export async function createAppUser(input: CreateAppUserInput): Promise<AppUserA
 
   const roleId = input.roleId ? String(input.roleId).trim() : null
   await assertRoleExists(roleId)
+  // Admins are never assigned a home region — they use session context.
+  let regionId = input.regionId ? String(input.regionId).trim() : null
+  if (await roleIsAdmin(roleId)) regionId = null
+  await assertRegionExists(regionId)
 
   const id = randomUUID()
   const backendUserId = id
@@ -295,10 +322,11 @@ export async function createAppUser(input: CreateAppUserInput): Promise<AppUserA
 
   await query(
     `INSERT INTO public.app_users (
-       id, auth_user_id, email, first_name, last_name, role_id, backend_user_id, is_active
-     ) VALUES ($1::uuid, NULL, $2, $3, $4, $5::uuid, $6, $7)`,
-    [id, email, firstName, lastName, roleId, backendUserId, isActive],
+       id, auth_user_id, email, first_name, last_name, role_id, region_id, backend_user_id, is_active
+     ) VALUES ($1::uuid, NULL, $2, $3, $4, $5::uuid, $6::uuid, $7, $8)`,
+    [id, email, firstName, lastName, roleId, regionId, backendUserId, isActive],
   )
+  clearRowLevelSecurityCache()
 
   const password = input.password?.trim()
   if (password) {
@@ -325,9 +353,11 @@ export async function updateAppUser(
     first_name: string | null
     last_name: string | null
     role_id: string | null
+    region_id: string | null
     is_active: boolean
   }>(
-    `SELECT id::text AS id, email, first_name, last_name, role_id::text AS role_id, is_active
+    `SELECT id::text AS id, email, first_name, last_name, role_id::text AS role_id,
+            region_id::text AS region_id, is_active
      FROM public.app_users WHERE id = $1::uuid LIMIT 1`,
     [userId],
   )
@@ -348,6 +378,15 @@ export async function updateAppUser(
         : String(input.roleId).trim()
   await assertRoleExists(nextRoleId)
 
+  let nextRegionId =
+    input.regionId === undefined
+      ? existing[0].region_id
+      : input.regionId === null || String(input.regionId).trim() === ''
+        ? null
+        : String(input.regionId).trim()
+  if (await roleIsAdmin(nextRoleId)) nextRegionId = null
+  await assertRegionExists(nextRegionId)
+
   const nextFirst =
     input.firstName !== undefined
       ? normalizeName(input.firstName)
@@ -367,11 +406,23 @@ export async function updateAppUser(
          first_name = $3,
          last_name = $4,
          role_id = $5::uuid,
-         is_active = $6,
+         region_id = $6::uuid,
+         is_active = $7,
          updated_at = now()
      WHERE id = $1::uuid`,
-    [userId, nextEmail, nextFirst, nextLast, nextRoleId, nextActive],
+    [
+      userId,
+      nextEmail,
+      nextFirst,
+      nextLast,
+      nextRoleId,
+      nextRegionId,
+      nextActive,
+    ],
   )
+  if (existing[0].region_id !== nextRegionId) {
+    clearRowLevelSecurityCache()
+  }
 
   // Deactivation must kill sessions immediately (JWT may still be unexpired).
   if (Boolean(existing[0].is_active) && !nextActive) {

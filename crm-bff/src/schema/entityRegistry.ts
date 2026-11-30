@@ -146,6 +146,16 @@ const SYSTEM_FIELDS: SystemFieldSeed[] = [
     isIndexed: true,
   },
   {
+    apiName: 'region_id',
+    label: 'Region',
+    fieldType: 'UUID',
+    interface: 'select-dropdown-m2o',
+    readonly: true,
+    hidden: false,
+    sort: 36,
+    isIndexed: true,
+  },
+  {
     apiName: 'date_created',
     label: 'Date Created',
     fieldType: 'DATETIME',
@@ -222,6 +232,7 @@ const JUNCTION_STRIP_SYSTEM_FIELDS = [
   'is_active',
   'user_created',
   'owner_id',
+  'region_id',
   'user_updated',
   'date_created',
   'date_updated',
@@ -289,6 +300,8 @@ const USER_LOOKUP_FIELDS = [
   'owner_id',
 ] as const
 
+const REGION_LOOKUP_FIELDS = ['region_id'] as const
+
 /**
  * Ensure `user_created` / `user_updated` / `owner_id` have real M2O relation
  * rows → `users` so reverse related lists and M2O labels resolve correctly.
@@ -350,6 +363,81 @@ async function ensureAuditUserLookupRelations(entityId: string): Promise<void> {
          $1::uuid, $2::uuid, 'M2O', $3::uuid, NULL, $4::jsonb
        )`,
       [entityId, fieldId, usersId, JSON.stringify(meta)],
+    )
+  }
+
+  clearRecordRelationsCache()
+}
+
+/**
+ * Ensure `region_id` has a real M2O relation → `regions` (Display Template labels).
+ */
+async function ensureRegionLookupRelations(entityId: string): Promise<void> {
+  const regionsEntity = await query<{ id: string }>(
+    `SELECT id::text AS id
+     FROM public.entities
+     WHERE api_name = 'regions' AND deleted_at IS NULL
+     LIMIT 1`,
+  )
+  const regionsId = regionsEntity[0]?.id
+  if (!regionsId) return
+
+  for (const fieldApiName of REGION_LOOKUP_FIELDS) {
+    const fieldRows = await query<{ id: string }>(
+      `SELECT id::text AS id
+       FROM public.fields
+       WHERE entity_id = $1::uuid AND api_name = $2
+       LIMIT 1`,
+      [entityId, fieldApiName],
+    )
+    const fieldId = fieldRows[0]?.id
+    if (!fieldId) continue
+
+    await query(
+      `UPDATE public.fields
+       SET interface = 'select-dropdown-m2o',
+           updated_at = now()
+       WHERE id = $1::uuid
+         AND COALESCE(interface, '') <> 'select-dropdown-m2o'`,
+      [fieldId],
+    )
+
+    const existing = await query<{ id: string; meta: unknown }>(
+      `SELECT id::text AS id, meta
+       FROM public.relations
+       WHERE field_id = $1::uuid
+       LIMIT 1`,
+      [fieldId],
+    )
+    const meta = {
+      ...(existing[0]?.meta && typeof existing[0].meta === 'object'
+        ? (existing[0].meta as Record<string, unknown>)
+        : {}),
+      one_collection: 'regions',
+      on_delete: 'SET NULL',
+    }
+
+    if (existing[0]) {
+      await query(
+        `UPDATE public.relations
+         SET kind = 'M2O',
+             related_entity_id = $2::uuid,
+             junction_entity_id = NULL,
+             meta = $3::jsonb,
+             updated_at = now()
+         WHERE id = $1::uuid`,
+        [existing[0].id, regionsId, JSON.stringify(meta)],
+      )
+      continue
+    }
+
+    await query(
+      `INSERT INTO public.relations (
+         entity_id, field_id, kind, related_entity_id, junction_entity_id, meta
+       ) VALUES (
+         $1::uuid, $2::uuid, 'M2O', $3::uuid, NULL, $4::jsonb
+       )`,
+      [entityId, fieldId, regionsId, JSON.stringify(meta)],
     )
   }
 
@@ -459,6 +547,7 @@ async function seedSystemFields(
 
   if (profile === 'full') {
     await ensureAuditUserLookupRelations(entityId)
+    await ensureRegionLookupRelations(entityId)
   }
 }
 

@@ -30,6 +30,7 @@ import AppearanceMenu from './AppearanceMenu.vue'
 import CrmRegistryIcon from './CrmRegistryIcon.vue'
 import FavoriteLabelDialog from './FavoriteLabelDialog.vue'
 import RolePreviewSelector from './RolePreviewSelector.vue'
+import RegionContextSelector from './RegionContextSelector.vue'
 import type { NavLink } from '@/interfaces'
 
 const props = withDefaults(
@@ -455,6 +456,7 @@ defineExpose({ reload })
             class="w-full justify-start"
             @click="openProfile"
           />
+          <RegionContextSelector />
           <RolePreviewSelector
             @preview-active="emit('preview-active', $event)"
             @preview-label="emit('preview-label', $event)"

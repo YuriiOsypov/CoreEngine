@@ -85,12 +85,12 @@ describe('listInheritOwnerChildLinks', () => {
     ])
     resolveEntityOwnerSecurity.mockImplementation(async (apiName: string) => {
       if (apiName === 'opportunity_item') {
-        return { mode: 'owner', inheritOwnerFrom: 'opportunity', readAlsoIf: [], readAlsoIfSameRole: false }
+        return { mode: 'owner', inheritOwnerFrom: 'opportunity', readAlsoIf: [], readAlsoIfSameRole: false, readAlsoIfSameTeam: false, filterByUserRegion: false }
       }
       if (apiName === 'quote') {
-        return { mode: 'owner', inheritOwnerFrom: 'opportunity_id', readAlsoIf: [], readAlsoIfSameRole: false }
+        return { mode: 'owner', inheritOwnerFrom: 'opportunity_id', readAlsoIf: [], readAlsoIfSameRole: false, readAlsoIfSameTeam: false, filterByUserRegion: false }
       }
-      return { mode: 'owner', inheritOwnerFrom: null, readAlsoIf: [], readAlsoIfSameRole: false }
+      return { mode: 'owner', inheritOwnerFrom: null, readAlsoIf: [], readAlsoIfSameRole: false, readAlsoIfSameTeam: false, filterByUserRegion: false }
     })
     loadM2ORelations.mockImplementation(async (apiName: string) => {
       if (apiName === 'opportunity_item') {
@@ -125,6 +125,8 @@ describe('cascadeInheritedOwners', () => {
       inheritOwnerFrom: 'opportunity',
       readAlsoIf: [],
       readAlsoIfSameRole: false,
+      readAlsoIfSameTeam: false,
+      filterByUserRegion: false,
     })
     loadM2ORelations.mockResolvedValue([
       { fieldApiName: 'opportunity', relatedEntityApiName: 'opportunity' },
@@ -189,6 +191,8 @@ describe('transferOwnedRecords', () => {
       inheritOwnerFrom: apiName === 'opportunity_item' ? 'opportunity' : null,
       readAlsoIf: [],
       readAlsoIfSameRole: false,
+      readAlsoIfSameTeam: false,
+      filterByUserRegion: false,
     }))
     findManyRecords.mockImplementation(async (entity: string) => {
       if (entity === 'account') {

@@ -3830,7 +3830,7 @@
     {
       "entityApiName": "message",
       "groupKey": "list",
-      "settingId": "a1b2c3d4-e5f6-7890-abcd-message-list-def",
+      "settingId": "a1b2c3d4-e5f6-4890-abcd-111122223333",
       "payload": {
         "sort": [
           "-date_created"
@@ -3855,7 +3855,7 @@
     {
       "entityApiName": "message",
       "groupKey": "list",
-      "settingId": "b2c3d4e5-f6a7-8901-bcde-message-for-me",
+      "settingId": "b2c3d4e5-f6a7-4901-bcde-222233334444",
       "payload": {
         "name": "For me",
         "sort": {
@@ -3867,7 +3867,7 @@
           "name": "For me",
           "role": null,
           "status": "published",
-          "settingId": "b2c3d4e5-f6a7-8901-bcde-message-for-me"
+          "settingId": "b2c3d4e5-f6a7-4901-bcde-222233334444"
         },
         "columns": [
           {

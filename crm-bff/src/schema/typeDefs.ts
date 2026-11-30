@@ -223,10 +223,19 @@ export const typeDefs = /* GraphQL */ `
     rowLevelReadAlsoIf: [String!]!
     """
     When true, users with the same app role as the row owner may read
-    (list/get). Update/delete stay owner-only. MVP peer-queue sharing via Roles
-    (Teams object is a later enhancement).
+    (list/get). Update/delete stay owner-only. Feeds BFF resolveReadPeerOwnerIds.
     """
     rowLevelReadAlsoIfSameRole: Boolean!
+    """
+    When true, teammates of the row owner may read (list/get).
+    Update/delete stay owner-only. Unions into resolveReadPeerOwnerIds.
+    """
+    rowLevelReadAlsoIfSameTeam: Boolean!
+    """
+    Legacy pack flag. Region stamp/filter now uses session X-Region-Id
+    and the system region_id field (independent of Owner RLS).
+    """
+    rowLevelFilterByUserRegion: Boolean!
     """Platform / internal object — hidden from Object Manager pickers."""
     internal: Boolean!
     fields: [Field!]!
@@ -260,6 +269,16 @@ export const typeDefs = /* GraphQL */ `
     Ignored when rowLevelSecurity is off.
     """
     rowLevelReadAlsoIfSameRole: Boolean
+    """
+    Pass true to allow team peers to read; false/null to clear.
+    Ignored when rowLevelSecurity is off.
+    """
+    rowLevelReadAlsoIfSameTeam: Boolean
+    """
+    Pass true to AND filter by the current user's region; false/null to clear.
+    Ignored when rowLevelSecurity is off.
+    """
+    rowLevelFilterByUserRegion: Boolean
   }
 
   """Create a new registry object (Object Manager)."""
@@ -504,6 +523,12 @@ export const typeDefs = /* GraphQL */ `
     appRolesAdmin: [AppRoleAdmin!]!
     """Admin list of app_users (includes inactive)."""
     appUsersAdmin(search: String, includeInactive: Boolean = true): [AppUserAdmin!]!
+    """Admin list of app_teams with membership."""
+    appTeamsAdmin: [AppTeamAdmin!]!
+    """Admin list of app_regions."""
+    appRegionsAdmin: [AppRegionAdmin!]!
+    """Regions the caller may select as session context (switcher)."""
+    availableRegions: [AppRegionAdmin!]!
     """Permission matrix rows for a role (app_roles.id or backend_role_id)."""
     rolePermissions(roleId: ID!): [RolePermission!]!
     """Entities available for the role permission matrix."""
@@ -755,8 +780,25 @@ export const typeDefs = /* GraphQL */ `
     lastName: String
     roleId: ID
     roleName: String
+    regionId: ID
+    regionName: String
     isActive: Boolean!
     hasPassword: Boolean!
+  }
+
+  type AppTeamAdmin {
+    id: ID!
+    name: String!
+    isActive: Boolean!
+    memberCount: Int!
+    memberUserIds: [ID!]!
+  }
+
+  type AppRegionAdmin {
+    id: ID!
+    name: String!
+    isActive: Boolean!
+    userCount: Int!
   }
 
   type TransferOwnedRecordsEntityResult {
@@ -828,6 +870,7 @@ export const typeDefs = /* GraphQL */ `
     firstName: String
     lastName: String
     roleId: ID
+    regionId: ID
     password: String
     isActive: Boolean = true
   }
@@ -837,6 +880,27 @@ export const typeDefs = /* GraphQL */ `
     firstName: String
     lastName: String
     roleId: ID
+    regionId: ID
+    isActive: Boolean
+  }
+
+  input CreateAppTeamInput {
+    name: String!
+    isActive: Boolean = true
+  }
+
+  input UpdateAppTeamInput {
+    name: String
+    isActive: Boolean
+  }
+
+  input CreateAppRegionInput {
+    name: String!
+    isActive: Boolean = true
+  }
+
+  input UpdateAppRegionInput {
+    name: String
     isActive: Boolean
   }
 
@@ -851,6 +915,10 @@ export const typeDefs = /* GraphQL */ `
     roleAdminAccess: Boolean!
     """True when the user is admin or their role has can_author_reports."""
     canAuthorReports: Boolean!
+    """Assigned home region (non-admins). Admins stay null."""
+    regionId: ID
+    """Effective session region from X-Region-Id (stamp / filter)."""
+    currentRegionId: ID
     mustChangePassword: Boolean!
     """
     When View-as-role is active: effective Owner-RLS / $CURRENT_USER actor
@@ -924,6 +992,13 @@ export const typeDefs = /* GraphQL */ `
     createAppUser(input: CreateAppUserInput!): AppUserAdmin!
     updateAppUser(id: ID!, input: UpdateAppUserInput!): AppUserAdmin!
     setAppUserPassword(id: ID!, password: String!): Boolean!
+    createAppTeam(input: CreateAppTeamInput!): AppTeamAdmin!
+    updateAppTeam(id: ID!, input: UpdateAppTeamInput!): AppTeamAdmin!
+    deleteAppTeam(id: ID!): Boolean!
+    replaceTeamMembers(teamId: ID!, userIds: [ID!]!): AppTeamAdmin!
+    createAppRegion(input: CreateAppRegionInput!): AppRegionAdmin!
+    updateAppRegion(id: ID!, input: UpdateAppRegionInput!): AppRegionAdmin!
+    deleteAppRegion(id: ID!): Boolean!
     """
     Bulk leaver transfer: reassign all owner-secured rows from one user to another
     (admin). Cascade updates inheritOwnerFrom children when a parent owner changes.

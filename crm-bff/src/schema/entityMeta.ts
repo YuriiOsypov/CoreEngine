@@ -2,13 +2,17 @@ import { query } from '../db/pool.js'
 import { clampSensitivity } from '../services/fieldSecurity.js'
 import {
   clearRowLevelSecurityCache,
+  parseFilterByUserRegion,
   parseInheritOwnerFrom,
   parseReadAlsoIf,
   parseReadAlsoIfSameRole,
+  parseReadAlsoIfSameTeam,
   parseRowLevelSecurity,
+  readFilterByUserRegion,
   readInheritOwnerFrom,
   readReadAlsoIf,
   readReadAlsoIfSameRole,
+  readReadAlsoIfSameTeam,
   readRowLevelSecurity,
   type RowLevelSecurityMode,
 } from '../services/rowLevelSecurity.js'
@@ -52,6 +56,16 @@ export interface EntityMetaInput {
    * Pass false/null to clear. Omit to leave unchanged.
    */
   rowLevelReadAlsoIfSameRole?: boolean | null | undefined
+  /**
+   * When true, teammates of the owner may read.
+   * Pass false/null to clear. Omit to leave unchanged.
+   */
+  rowLevelReadAlsoIfSameTeam?: boolean | null | undefined
+  /**
+   * When true, AND region_id = me.regionId with owner rules.
+   * Pass false/null to clear. Omit to leave unchanged.
+   */
+  rowLevelFilterByUserRegion?: boolean | null | undefined
 }
 
 export interface EntityMetaRow {
@@ -73,8 +87,12 @@ export interface EntityMetaRow {
   inheritOwnerFrom: string | null
   /** Read-share fields (e.g. message.to_user). */
   rowLevelReadAlsoIf: string[]
-  /** Same app role as owner may read (MVP peer queue; not Teams). */
+  /** Same app role as owner may read (peer-id seam). */
   rowLevelReadAlsoIfSameRole: boolean
+  /** Teammates of owner may read (peer-id seam). */
+  rowLevelReadAlsoIfSameTeam: boolean
+  /** Restrict by user region_id (AND with owner/peer). */
+  rowLevelFilterByUserRegion: boolean
   backendConfig: Record<string, unknown>
 }
 
@@ -141,6 +159,8 @@ export async function loadEntityMeta(entityApiName: string): Promise<EntityMetaR
     inheritOwnerFrom: readInheritOwnerFrom(backendConfig),
     rowLevelReadAlsoIf: readReadAlsoIf(backendConfig),
     rowLevelReadAlsoIfSameRole: readReadAlsoIfSameRole(backendConfig),
+    rowLevelReadAlsoIfSameTeam: readReadAlsoIfSameTeam(backendConfig),
+    rowLevelFilterByUserRegion: readFilterByUserRegion(backendConfig),
     backendConfig,
   }
 }
@@ -210,6 +230,16 @@ export async function updateEntityMeta(
       input.rowLevelReadAlsoIfSameRole,
     )
   }
+  if (input.rowLevelReadAlsoIfSameTeam !== undefined) {
+    configPatch.rowLevelReadAlsoIfSameTeam = parseReadAlsoIfSameTeam(
+      input.rowLevelReadAlsoIfSameTeam,
+    )
+  }
+  if (input.rowLevelFilterByUserRegion !== undefined) {
+    configPatch.rowLevelFilterByUserRegion = parseFilterByUserRegion(
+      input.rowLevelFilterByUserRegion,
+    )
+  }
   if (input.internal !== undefined && input.internal !== null) {
     configPatch.internal = Boolean(input.internal)
   }
@@ -245,7 +275,9 @@ export async function updateEntityMeta(
     input.rowLevelSecurity !== undefined ||
     input.inheritOwnerFrom !== undefined ||
     input.rowLevelReadAlsoIf !== undefined ||
-    input.rowLevelReadAlsoIfSameRole !== undefined
+    input.rowLevelReadAlsoIfSameRole !== undefined ||
+    input.rowLevelReadAlsoIfSameTeam !== undefined ||
+    input.rowLevelFilterByUserRegion !== undefined
   ) {
     clearRowLevelSecurityCache()
   }

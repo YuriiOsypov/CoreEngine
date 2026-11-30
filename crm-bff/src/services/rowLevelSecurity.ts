@@ -21,8 +21,17 @@ import { bumpCacheEpoch, readCacheEpoch } from './cacheEpoch.js'
  * Legacy rows with null `owner_id` fall back to `user_created` for reads;
  * after migration backfill, filters use `owner_id` only.
  * Admins, `SYSTEM_RECORD_ACCESS`, and role **View All** / **Modify All** bypass
- * (read vs write). Optional **same-role read** (`rowLevelReadAlsoIfSameRole`) lets
- * peers with the owner's app role read (not update/delete). No Teams object yet.
+ * (read vs write).
+ *
+ * Peer read (list/get only; update/delete stay owner-only) goes through
+ * {@link resolveReadPeerOwnerIds} → `owner_id IN peerOwnerIds`. Sources:
+ * same-role (`rowLevelReadAlsoIfSameRole`) and/or Teams membership
+ * (`rowLevelReadAlsoIfSameTeam`). Union peers in that resolver only —
+ * do not add a second filter path in facades.
+ *
+ * Optional Region criteria (`rowLevelFilterByUserRegion`): AND
+ * `region_id = me.regionId` with the owner/peer predicate (same apply/assert
+ * helpers). View all / Modify all / admins bypass both.
  *
  * Enforcement surface (keep in sync when adding loaders):
  * - Facade: `findManyRecords` / `findOneRecord` / update / delete / `aggregateRecords`
@@ -50,14 +59,47 @@ export type EntityOwnerSecurityConfig = {
   readAlsoIf: string[]
   /**
    * When true, any user with the same app role as the row owner may **read**
-   * (list/get). Update/delete stay owner-only. Coarser than a future Teams object.
+   * (list/get). Update/delete stay owner-only.
    */
   readAlsoIfSameRole: boolean
+  /**
+   * When true, teammates of the row owner (via `app_team_members`) may **read**.
+   * Update/delete stay owner-only. Additive with same-role.
+   */
+  readAlsoIfSameTeam: boolean
+  /**
+   * When true, non-bypass callers must match `region_id` to `me.regionId`
+   * (AND with owner/peer rules). Stamped on create when the field exists.
+   */
+  filterByUserRegion: boolean
 }
 
+/** Partition field for region criteria (matches `app_users.region_id`). */
+export const ROW_REGION_FIELD = 'region_id'
+
+/**
+ * Extra owner ids that may **read** a row (OR with self / readAlsoIf fields).
+ * Neutral name so same-role and Teams peers share one filter shape.
+ */
 export type OwnerShareFilterOptions = {
-  /** Backend user ids that share my role (includes me). Used for same-role read. */
-  sameRolePeerIds?: string[] | null
+  /** Backend user ids allowed as `owner_id` for peer read (typically includes me). */
+  peerOwnerIds?: string[] | null
+}
+
+/** Normalize / dedupe peer owner ids for filters and asserts. */
+export function normalizePeerOwnerIds(
+  ids: string[] | null | undefined,
+): string[] {
+  if (!Array.isArray(ids) || ids.length === 0) return []
+  const out: string[] = []
+  const seen = new Set<string>()
+  for (const raw of ids) {
+    const id = String(raw || '').trim()
+    if (!id || seen.has(id)) continue
+    seen.add(id)
+    out.push(id)
+  }
+  return out
 }
 
 /** Row owner (sharing). Distinct from audit `user_created`. */
@@ -74,9 +116,10 @@ let modeCache: {
 } | null = null
 let modeLoad: Promise<Map<string, EntityOwnerSecurityConfig>> | null = null
 
-/** roleKey → peer backend_user_ids (short TTL). */
+/** roleKey / meId → peer backend_user_ids (short TTL). */
 let peerIdsCache: {
   byRole: Map<string, { ids: string[]; expiresAt: number }>
+  byTeamUser: Map<string, { ids: string[]; expiresAt: number }>
   epoch: number
 } | null = null
 
@@ -146,6 +189,30 @@ export function readReadAlsoIfSameRole(config: Record<string, unknown>): boolean
   )
 }
 
+export function parseReadAlsoIfSameTeam(raw: unknown): boolean {
+  return raw === true || raw === 'true' || raw === 1 || raw === '1'
+}
+
+export function readReadAlsoIfSameTeam(config: Record<string, unknown>): boolean {
+  return parseReadAlsoIfSameTeam(
+    config.rowLevelReadAlsoIfSameTeam ??
+      config.readAlsoIfSameTeam ??
+      config.read_also_if_same_team,
+  )
+}
+
+export function parseFilterByUserRegion(raw: unknown): boolean {
+  return raw === true || raw === 'true' || raw === 1 || raw === '1'
+}
+
+export function readFilterByUserRegion(config: Record<string, unknown>): boolean {
+  return parseFilterByUserRegion(
+    config.rowLevelFilterByUserRegion ??
+      config.filterByUserRegion ??
+      config.filter_by_user_region,
+  )
+}
+
 function entityKey(entity: string): string {
   return String(entity || '')
     .trim()
@@ -185,6 +252,8 @@ async function loadOwnerConfigs(): Promise<Map<string, EntityOwnerSecurityConfig
           inheritOwnerFrom: readInheritOwnerFrom(config),
           readAlsoIf: readReadAlsoIf(config),
           readAlsoIfSameRole: readReadAlsoIfSameRole(config),
+          readAlsoIfSameTeam: readReadAlsoIfSameTeam(config),
+          filterByUserRegion: readFilterByUserRegion(config),
         })
       }
       modeCache = {
@@ -223,6 +292,8 @@ export async function resolveEntityOwnerSecurity(
       inheritOwnerFrom: null,
       readAlsoIf: [],
       readAlsoIfSameRole: false,
+      readAlsoIfSameTeam: false,
+      filterByUserRegion: false,
     }
   )
 }
@@ -268,7 +339,7 @@ export async function listBackendUserIdsForRole(
       .map((row) => String(row.actor_id || '').trim())
       .filter(Boolean)
     if (!peerIdsCache || peerIdsCache.epoch !== epoch) {
-      peerIdsCache = { byRole: new Map(), epoch }
+      peerIdsCache = { byRole: new Map(), byTeamUser: new Map(), epoch }
     }
     peerIdsCache.byRole.set(key, {
       ids,
@@ -279,6 +350,65 @@ export async function listBackendUserIdsForRole(
     console.warn('[rowLevelSecurity] failed to load same-role peers', error)
     return []
   }
+}
+
+/**
+ * Backend user ids for everyone on any active team that includes `meId`
+ * (`me.id` = backend_user_id or app_users.id text).
+ */
+export async function listBackendUserIdsForMyTeams(
+  meId: string,
+): Promise<string[]> {
+  const key = String(meId || '').trim()
+  if (!key) return []
+  const epoch = await readCacheEpoch('row_level_security')
+  if (
+    peerIdsCache &&
+    peerIdsCache.epoch === epoch &&
+    peerIdsCache.byTeamUser.has(key)
+  ) {
+    const hit = peerIdsCache.byTeamUser.get(key)!
+    if (hit.expiresAt > Date.now()) return hit.ids
+  }
+  try {
+    const rows = await query<{ actor_id: string }>(
+      `SELECT DISTINCT COALESCE(NULLIF(TRIM(peer.backend_user_id), ''), peer.id::text) AS actor_id
+       FROM public.app_users me_u
+       INNER JOIN public.app_team_members my_m ON my_m.user_id = me_u.id
+       INNER JOIN public.app_teams t ON t.id = my_m.team_id AND t.is_active = true
+       INNER JOIN public.app_team_members peer_m ON peer_m.team_id = my_m.team_id
+       INNER JOIN public.app_users peer ON peer.id = peer_m.user_id
+       WHERE me_u.backend_user_id = $1 OR me_u.id::text = $1`,
+      [key],
+    )
+    const ids = rows
+      .map((row) => String(row.actor_id || '').trim())
+      .filter(Boolean)
+    if (!peerIdsCache || peerIdsCache.epoch !== epoch) {
+      peerIdsCache = { byRole: new Map(), byTeamUser: new Map(), epoch }
+    }
+    peerIdsCache.byTeamUser.set(key, {
+      ids,
+      expiresAt: Date.now() + CACHE_TTL_MS,
+    })
+    return ids
+  } catch (error) {
+    console.warn('[rowLevelSecurity] failed to load team peers', error)
+    return []
+  }
+}
+
+/** Peer owner ids for Teams membership read, or null when the feature does not apply. */
+export async function resolveSameTeamPeerIds(
+  me: MeUser | null | undefined,
+  sameTeamEnabled: boolean,
+): Promise<string[] | null> {
+  if (!sameTeamEnabled || !me) return null
+  const myId = typeof me.id === 'string' ? me.id.trim() : ''
+  if (!myId) return null
+  const ids = await listBackendUserIdsForMyTeams(myId)
+  if (myId && !ids.includes(myId)) return [...ids, myId]
+  return ids.length > 0 ? ids : [myId]
 }
 
 /** Peer owner ids for same-role read, or null when the feature does not apply. */
@@ -293,6 +423,32 @@ export async function resolveSameRolePeerIds(
   const myId = typeof me.id === 'string' ? me.id.trim() : ''
   if (myId && !ids.includes(myId)) return [...ids, myId]
   return ids
+}
+
+/**
+ * Resolve backend user ids that may peer-read via `owner_id IN (…)`.
+ *
+ * Single seam for list/get/related filters. Unions same-role and/or Teams
+ * membership when their entity flags are on (additive — do not fork facades).
+ *
+ * Returns null when no peer source applies (caller falls back to owner = me).
+ */
+export async function resolveReadPeerOwnerIds(
+  me: MeUser | null | undefined,
+  config: Pick<
+    EntityOwnerSecurityConfig,
+    'readAlsoIfSameRole' | 'readAlsoIfSameTeam'
+  >,
+): Promise<string[] | null> {
+  if (!me) return null
+  const buckets: string[][] = []
+  const sameRole = await resolveSameRolePeerIds(me, config.readAlsoIfSameRole)
+  if (sameRole && sameRole.length > 0) buckets.push(sameRole)
+  const sameTeam = await resolveSameTeamPeerIds(me, config.readAlsoIfSameTeam)
+  if (sameTeam && sameTeam.length > 0) buckets.push(sameTeam)
+  if (buckets.length === 0) return null
+  const merged = normalizePeerOwnerIds(buckets.flat())
+  return merged.length > 0 ? merged : null
 }
 
 export async function resolveEntityRowLevelSecurity(
@@ -310,10 +466,14 @@ export async function ownerAccessCheckFields(
   entityApiName: string,
 ): Promise<string[]> {
   const config = await resolveEntityOwnerSecurity(entityApiName)
-  if (config.mode !== 'owner') return []
-  return Array.from(
-    new Set([ROW_OWNER_FIELD, 'user_created', ...config.readAlsoIf]),
-  )
+  if (config.mode !== 'owner') return [ROW_REGION_FIELD]
+  const fields = [
+    ROW_OWNER_FIELD,
+    'user_created',
+    ROW_REGION_FIELD,
+    ...config.readAlsoIf,
+  ]
+  return Array.from(new Set(fields))
 }
 
 /** Parent M2O field used to inherit `owner_id` on create, or null. */
@@ -344,9 +504,7 @@ export function ownerOrShareEqFilter(
   readAlsoIf: string[] = [],
   options: OwnerShareFilterOptions = {},
 ): Record<string, unknown> {
-  const peerIds = (options.sameRolePeerIds ?? [])
-    .map((id) => String(id || '').trim())
-    .filter(Boolean)
+  const peerIds = normalizePeerOwnerIds(options.peerOwnerIds)
   const clauses: Record<string, unknown>[] = []
   if (peerIds.length > 0) {
     clauses.push({ [ROW_OWNER_FIELD]: { _in: peerIds } })
@@ -377,6 +535,57 @@ export function mergeOwnerFilter(
   const keys = Object.keys(filter)
   if (!keys.length) return owner
   return { _and: [filter, owner] }
+}
+
+/** AND `region_id = regionId` into a filter (fail-closed when region is required). */
+export function mergeRegionFilter(
+  filter: Record<string, unknown> | null | undefined,
+  regionId: string,
+): Record<string, unknown> {
+  const region = { [ROW_REGION_FIELD]: { _eq: regionId } }
+  if (!filter || typeof filter !== 'object' || Array.isArray(filter)) {
+    return region
+  }
+  const keys = Object.keys(filter)
+  if (!keys.length) return region
+  return { _and: [filter, region] }
+}
+
+/** Session current region used for stamp/filter (not home assignment). */
+export function readMeRegionId(me: MeUser | null | undefined): string | null {
+  if (!me) return null
+  const current =
+    typeof me.currentRegionId === 'string' ? me.currentRegionId.trim() : ''
+  if (current) return current
+  // Fallback before context middleware: assigned home region (non-admin MVP).
+  const assigned =
+    typeof me.regionId === 'string' ? me.regionId.trim() : ''
+  return assigned || null
+}
+
+export function readRecordRegionId(
+  record: Record<string, unknown>,
+): string | null {
+  return scalarOwnerId(record[ROW_REGION_FIELD])
+}
+
+/**
+ * Require record.region_id === session current region.
+ * Caller decides when to invoke (admins without a selected region skip).
+ */
+export function assertRecordRegion(
+  me: MeUser,
+  entityApiName: string,
+  record: Record<string, unknown>,
+  action: 'read' | 'update' | 'delete' = 'read',
+): void {
+  const myRegion = readMeRegionId(me)
+  if (!myRegion) {
+    throw new Error(`Permission denied: ${action} on ${entityApiName}`)
+  }
+  const rowRegion = readRecordRegionId(record)
+  if (rowRegion && rowRegion === myRegion) return
+  throw new Error(`Permission denied: ${action} on ${entityApiName}`)
 }
 
 function scalarOwnerId(value: unknown): string | null {
@@ -413,15 +622,16 @@ export function recordMatchesReadShare(
 }
 
 export type AssertRecordOwnerOptions = {
-  /** When set, read is allowed if the row owner is in this set (same-role peers). */
-  sameRolePeerIds?: string[] | null
+  /** When set, read is allowed if the row owner is in this peer set. */
+  peerOwnerIds?: string[] | null
 }
 
 /**
  * Throw when a non-admin user does not own the row.
  * Missing / null `owner_id` (and no legacy `user_created`) → denied.
  * For **read**, `readAlsoIf` fields may also grant access (e.g. message.to_user).
- * Optional `sameRolePeerIds` grants read when the owner is a role peer.
+ * Optional `peerOwnerIds` grants read when the owner is a resolved peer
+ * (same-role / Teams via {@link resolveReadPeerOwnerIds}).
  */
 export function assertRecordOwner(
   me: MeUser,
@@ -441,13 +651,9 @@ export function assertRecordOwner(
   if (action === 'read' && recordMatchesReadShare(record, myId, readAlsoIf)) {
     return
   }
-  if (
-    action === 'read' &&
-    ownerId &&
-    Array.isArray(options.sameRolePeerIds) &&
-    options.sameRolePeerIds.includes(ownerId)
-  ) {
-    return
+  if (action === 'read' && ownerId) {
+    const peers = normalizePeerOwnerIds(options.peerOwnerIds)
+    if (peers.includes(ownerId)) return
   }
   throw new Error(`Permission denied: ${action} on ${entityApiName}`)
 }
@@ -484,11 +690,8 @@ export async function applyOwnerFilterIfNeeded(
     throw new Error(`Permission denied: read on ${entityApiName}`)
   }
   const config = await resolveEntityOwnerSecurity(entityApiName)
-  const sameRolePeerIds = await resolveSameRolePeerIds(
-    me,
-    config.readAlsoIfSameRole,
-  )
-  return mergeOwnerFilter(filter, myId, config.readAlsoIf, { sameRolePeerIds })
+  const peerOwnerIds = await resolveReadPeerOwnerIds(me, config)
+  return mergeOwnerFilter(filter, myId, config.readAlsoIf, { peerOwnerIds })
 }
 
 /**
@@ -514,12 +717,10 @@ export async function assertOwnerAccessIfNeeded(
   }
   const config = await resolveEntityOwnerSecurity(entityApiName)
   const readAlsoIf = action === 'read' ? config.readAlsoIf : []
-  const sameRolePeerIds =
-    action === 'read'
-      ? await resolveSameRolePeerIds(me, config.readAlsoIfSameRole)
-      : null
+  const peerOwnerIds =
+    action === 'read' ? await resolveReadPeerOwnerIds(me, config) : null
   assertRecordOwner(me, entityApiName, record, action, readAlsoIf, {
-    sameRolePeerIds,
+    peerOwnerIds,
   })
 }
 
@@ -542,11 +743,8 @@ export async function relatedOwnerFilterIfNeeded(
     return { [ROW_OWNER_FIELD]: { _eq: '__rls_deny__' } }
   }
   const config = await resolveEntityOwnerSecurity(entityApiName)
-  const sameRolePeerIds = await resolveSameRolePeerIds(
-    me,
-    config.readAlsoIfSameRole,
-  )
-  return ownerOrShareEqFilter(myId, config.readAlsoIf, { sameRolePeerIds })
+  const peerOwnerIds = await resolveReadPeerOwnerIds(me, config)
+  return ownerOrShareEqFilter(myId, config.readAlsoIf, { peerOwnerIds })
 }
 
 const RELATED_OWNER_FILTER_MAX_DEPTH = 8
@@ -685,7 +883,8 @@ export async function assertRelatedOwnerFilterHopsSupported(
  * SQL AND-fragment for a related-table alias (`r.owner_id = $n`).
  * `ownerColumnExpr` must already be a safe identifier/expression (not user input).
  * When `readAlsoIf` is set, OR those columns on the same alias (`r.to_user = $n`).
- * Same-role read ORs `owner_id = ANY(peerIds)`.
+ * Peer read ORs `owner_id = ANY(peerOwnerIds)` (same-role / Teams).
+ * Region filtering is applied in the facade list/get path (session context).
  */
 export async function relatedOwnerSqlIfNeeded(
   entityApiName: string,
@@ -700,28 +899,25 @@ export async function relatedOwnerSqlIfNeeded(
   if (await roleBypassesOwnerForAction(me, entityApiName, 'read')) return null
   const myId = typeof me.id === 'string' ? me.id.trim() : ''
   if (!myId) return { sql: 'FALSE', params: [] }
-  const sameRolePeerIds = await resolveSameRolePeerIds(
-    me,
-    config.readAlsoIfSameRole,
-  )
+  const peerOwnerIds = await resolveReadPeerOwnerIds(me, config)
   const parts: string[] = []
   const params: unknown[] = []
-  if (sameRolePeerIds && sameRolePeerIds.length > 0) {
-    parts.push(`(${ownerColumnExpr}) = ANY($${paramIndex}::text[])`)
-    params.push(sameRolePeerIds)
+  let nextParam = paramIndex
+  if (peerOwnerIds && peerOwnerIds.length > 0) {
+    parts.push(`(${ownerColumnExpr}) = ANY($${nextParam}::text[])`)
+    params.push(peerOwnerIds)
+    nextParam += 1
   } else {
-    parts.push(`(${ownerColumnExpr}) = $${paramIndex}`)
+    parts.push(`(${ownerColumnExpr}) = $${nextParam}`)
     params.push(myId)
+    nextParam += 1
   }
-  const shareParam =
-    sameRolePeerIds && sameRolePeerIds.length > 0
-      ? paramIndex + 1
-      : paramIndex
-  if (config.readAlsoIf.length && shareParam !== paramIndex) {
+  if (config.readAlsoIf.length) {
+    const shareParam = nextParam
     params.push(myId)
-  }
-  for (const field of config.readAlsoIf) {
-    parts.push(`(${tableAlias}.${field}) = $${shareParam}`)
+    for (const field of config.readAlsoIf) {
+      parts.push(`(${tableAlias}.${field}) = $${shareParam}`)
+    }
   }
   return {
     sql: parts.length === 1 ? parts[0]! : `(${parts.join(' OR ')})`,

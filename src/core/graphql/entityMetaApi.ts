@@ -22,8 +22,12 @@ export interface EntityMetaDto {
   inheritOwnerFrom: string | null
   /** Extra fields that grant read when equal to me (OR owner). */
   rowLevelReadAlsoIf: string[]
-  /** Same app role as owner may read (MVP; Teams later). */
+  /** Same app role as owner may read (peer-id seam). */
   rowLevelReadAlsoIfSameRole: boolean
+  /** Teammates of owner may read (peer-id seam). */
+  rowLevelReadAlsoIfSameTeam: boolean
+  /** Legacy pack flag; session region context stamps/filters independently. */
+  rowLevelFilterByUserRegion: boolean
   fields: Array<{
     apiName: string
     label: string
@@ -49,6 +53,8 @@ export interface UpdateEntityMetaInput {
   inheritOwnerFrom?: string | null
   rowLevelReadAlsoIf?: string[] | null
   rowLevelReadAlsoIfSameRole?: boolean | null
+  rowLevelReadAlsoIfSameTeam?: boolean | null
+  rowLevelFilterByUserRegion?: boolean | null
 }
 
 const ENTITY_META_QUERY = /* GraphQL */ `
@@ -68,6 +74,8 @@ const ENTITY_META_QUERY = /* GraphQL */ `
       inheritOwnerFrom
       rowLevelReadAlsoIf
       rowLevelReadAlsoIfSameRole
+      rowLevelReadAlsoIfSameTeam
+      rowLevelFilterByUserRegion
       fields {
         apiName
         label
@@ -98,6 +106,8 @@ const UPDATE_ENTITY_META = /* GraphQL */ `
       inheritOwnerFrom
       rowLevelReadAlsoIf
       rowLevelReadAlsoIfSameRole
+      rowLevelReadAlsoIfSameTeam
+      rowLevelFilterByUserRegion
     }
   }
 `
@@ -161,6 +171,8 @@ export async function fetchEntityMeta(apiName: string): Promise<EntityMetaDto> {
       inheritOwnerFrom?: string | null
       rowLevelReadAlsoIf?: string[] | null
       rowLevelReadAlsoIfSameRole?: boolean | null
+      rowLevelReadAlsoIfSameTeam?: boolean | null
+      rowLevelFilterByUserRegion?: boolean | null
       fields: EntityMetaDto['fields']
     }
   }>(ENTITY_META_QUERY, { apiName })
@@ -183,6 +195,8 @@ export async function fetchEntityMeta(apiName: string): Promise<EntityMetaDto> {
         : null,
     rowLevelReadAlsoIf: normalizeReadAlsoIf(row.rowLevelReadAlsoIf),
     rowLevelReadAlsoIfSameRole: Boolean(row.rowLevelReadAlsoIfSameRole),
+    rowLevelReadAlsoIfSameTeam: Boolean(row.rowLevelReadAlsoIfSameTeam),
+    rowLevelFilterByUserRegion: Boolean(row.rowLevelFilterByUserRegion),
     fields: row.fields ?? [],
   }
 }
@@ -210,6 +224,8 @@ export async function updateEntityMeta(
       inheritOwnerFrom?: string | null
       rowLevelReadAlsoIf?: string[] | null
       rowLevelReadAlsoIfSameRole?: boolean | null
+      rowLevelReadAlsoIfSameTeam?: boolean | null
+      rowLevelFilterByUserRegion?: boolean | null
     }
   }>(UPDATE_ENTITY_META, { entity, input })
   const row = data.updateEntityMeta
@@ -231,5 +247,7 @@ export async function updateEntityMeta(
         : null,
     rowLevelReadAlsoIf: normalizeReadAlsoIf(row.rowLevelReadAlsoIf),
     rowLevelReadAlsoIfSameRole: Boolean(row.rowLevelReadAlsoIfSameRole),
+    rowLevelReadAlsoIfSameTeam: Boolean(row.rowLevelReadAlsoIfSameTeam),
+    rowLevelFilterByUserRegion: Boolean(row.rowLevelFilterByUserRegion),
   }
 }

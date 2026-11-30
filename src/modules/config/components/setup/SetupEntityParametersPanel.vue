@@ -56,6 +56,10 @@ const form = reactive({
   rowLevelReadAlsoIf: [] as string[],
   /** Maps to backend_config.rowLevelReadAlsoIfSameRole. */
   rowLevelReadAlsoIfSameRole: false,
+  /** Maps to backend_config.rowLevelReadAlsoIfSameTeam. */
+  rowLevelReadAlsoIfSameTeam: false,
+  /** Maps to backend_config.rowLevelFilterByUserRegion. */
+  rowLevelFilterByUserRegion: false,
 })
 
 const fieldOptions = ref<Array<{ label: string; value: string }>>([])
@@ -125,6 +129,8 @@ async function load(): Promise<void> {
     form.ownerRowSecurity = data.rowLevelSecurity === 'owner'
     form.inheritOwnerFrom = data.inheritOwnerFrom
     form.rowLevelReadAlsoIfSameRole = Boolean(data.rowLevelReadAlsoIfSameRole)
+    form.rowLevelReadAlsoIfSameTeam = Boolean(data.rowLevelReadAlsoIfSameTeam)
+    form.rowLevelFilterByUserRegion = Boolean(data.rowLevelFilterByUserRegion)
     fieldOptions.value = data.fields
       .filter((f) => f.apiName !== 'id' && f.type.toUpperCase() !== 'ALIAS')
       .map((f) => ({
@@ -193,6 +199,12 @@ async function save(): Promise<void> {
       rowLevelReadAlsoIfSameRole: form.ownerRowSecurity
         ? form.rowLevelReadAlsoIfSameRole
         : false,
+      rowLevelReadAlsoIfSameTeam: form.ownerRowSecurity
+        ? form.rowLevelReadAlsoIfSameTeam
+        : false,
+      rowLevelFilterByUserRegion: form.ownerRowSecurity
+        ? form.rowLevelFilterByUserRegion
+        : false,
     })
     clearMetadataCache()
     toast.add({
@@ -224,6 +236,8 @@ watch(
     if (!enabled) {
       form.rowLevelReadAlsoIf = []
       form.rowLevelReadAlsoIfSameRole = false
+      form.rowLevelReadAlsoIfSameTeam = false
+      form.rowLevelFilterByUserRegion = false
       form.inheritOwnerFrom = null
     }
   },
@@ -584,6 +598,70 @@ onMounted(() => {
             </button>
           </label>
           <ToggleSwitch v-model="form.rowLevelReadAlsoIfSameRole" />
+        </div>
+      </div>
+
+      <div
+        v-if="form.ownerRowSecurity"
+        class="flex flex-col gap-1"
+      >
+        <div class="flex align-items-center justify-content-between gap-2">
+          <label class="inline-flex items-center gap-1 m-0">
+            {{
+              t(
+                'setup.entityParameters.rowLevelReadAlsoIfSameTeam',
+                'Also grant read if same team as owner',
+              )
+            }}
+            <button
+              type="button"
+              class="setup-entity-parameters__hint"
+              v-tooltip.bottom="
+                hintTooltip(
+                  t(
+                    'setup.entityParameters.rowLevelReadAlsoIfSameTeamHint',
+                    'When on, teammates of the record Owner (Setup → Teams) can read the row. Update and delete stay owner-only. Additive with same-role peer read.',
+                  ),
+                )
+              "
+              :aria-label="t('common.moreInfo', 'More information')"
+            >
+              i
+            </button>
+          </label>
+          <ToggleSwitch v-model="form.rowLevelReadAlsoIfSameTeam" />
+        </div>
+      </div>
+
+      <div
+        v-if="form.ownerRowSecurity"
+        class="flex flex-col gap-1"
+      >
+        <div class="flex align-items-center justify-content-between gap-2">
+          <label class="inline-flex items-center gap-1 m-0">
+            {{
+              t(
+                'setup.entityParameters.rowLevelFilterByUserRegion',
+                'Filter by user region',
+              )
+            }}
+            <button
+              type="button"
+              class="setup-entity-parameters__hint"
+              v-tooltip.bottom="
+                hintTooltip(
+                  t(
+                    'setup.entityParameters.rowLevelFilterByUserRegionHint',
+                    'Legacy flag (kept for packs). Region stamp and session filter now use the header Region switcher and the system region_id field, independent of Owner RLS.',
+                  ),
+                )
+              "
+              :aria-label="t('common.moreInfo', 'More information')"
+            >
+              i
+            </button>
+          </label>
+          <ToggleSwitch v-model="form.rowLevelFilterByUserRegion" />
         </div>
       </div>
     </div>
