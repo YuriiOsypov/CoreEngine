@@ -124,9 +124,14 @@ function emptyMe(): MeUser {
  * No env / Directus static-token fallbacks — missing Authorization is anonymous.
  * Admin / role flags come from the database only (never JWT claims).
  * Deleted or inactive users → empty me even if the JWT is still unexpired.
+ *
+ * MCP credentials (`ce_mcp_…`) are refused unless `allowMcpCredential` is true
+ * (MCP HTTP / tools only). They must not work as Bearer tokens on GraphQL/REST.
  */
 export async function fetchMe(options?: {
   authorization?: string | null
+  /** Accept opaque MCP credentials (default false — GraphQL/REST/Setup refuse them). */
+  allowMcpCredential?: boolean
 }): Promise<MeUser> {
   try {
     if (!(await hasAppUsers())) return emptyMe()
@@ -135,6 +140,7 @@ export async function fetchMe(options?: {
     if (!token) return emptyMe()
 
     if (isMcpCredentialToken(token)) {
+      if (!options?.allowMcpCredential) return emptyMe()
       return (await resolveMeFromMcpToken(token)) ?? emptyMe()
     }
 

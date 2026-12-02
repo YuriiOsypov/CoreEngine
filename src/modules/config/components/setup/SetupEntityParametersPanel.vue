@@ -6,6 +6,7 @@ export default {
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { useConfirm } from 'openvue/useconfirm'
 import { useToast } from 'openvue/usetoast'
 import { useTranslation } from '@/core/translation'
 import {
@@ -31,9 +32,12 @@ const props = defineProps<{
 
 const { t } = useTranslation()
 const toast = useToast()
+const confirm = useConfirm()
 
 const loading = ref(false)
 const saving = ref(false)
+/** Last persisted share flag — used to confirm enable/disable before save. */
+const persistedShareAcrossRegions = ref(false)
 
 /** Select cannot use null as option-value (treated as cleared). Map null ↔ 'none'. */
 type AccountabilityUi = 'all' | 'activity' | 'none'
@@ -132,6 +136,7 @@ async function load(): Promise<void> {
     form.rowLevelReadAlsoIfSameTeam = Boolean(data.rowLevelReadAlsoIfSameTeam)
     form.rowLevelFilterByUserRegion = Boolean(data.rowLevelFilterByUserRegion)
     form.shareAcrossRegions = Boolean(data.shareAcrossRegions)
+    persistedShareAcrossRegions.value = Boolean(data.shareAcrossRegions)
     fieldOptions.value = data.fields
       .filter((f) => f.apiName !== 'id' && f.type.toUpperCase() !== 'ALIAS')
       .map((f) => ({
@@ -178,7 +183,56 @@ async function load(): Promise<void> {
   }
 }
 
-async function save(): Promise<void> {
+function shareAcrossRegionsConfirmMessage(enabling: boolean): string {
+  const api = String(props.collection || form.apiName || '')
+    .trim()
+    .toLowerCase()
+  const sensitive =
+    api === 'patient' || api === 'appointment' || api === 'visit'
+  if (enabling) {
+    return sensitive
+      ? t(
+          'setup.entityParameters.shareAcrossRegionsEnableSensitiveConfirm',
+          'Share between regions removes Region isolation for {object}. Every site will see the same rows (subject to object permissions and Owner row security). Do not enable this on Patient or Appointment data unless you intentionally want cross-site visibility. Continue?',
+          { object: api || 'this object' },
+        )
+      : t(
+          'setup.entityParameters.shareAcrossRegionsEnableConfirm',
+          'Share between regions removes Region isolation for {object}. Existing per-region rows become visible in every site (subject to object permissions and Owner row security). Continue?',
+          { object: api || 'this object' },
+        )
+  }
+  return t(
+    'setup.entityParameters.shareAcrossRegionsDisableConfirm',
+    'Turning Share between regions off restores the Region field. Rows with no Region (created while shared) are stamped to the Default region so scoped users can see them again. Continue?',
+  )
+}
+
+function requestSave(): void {
+  const enabling =
+    form.shareAcrossRegions && !persistedShareAcrossRegions.value
+  const disabling =
+    !form.shareAcrossRegions && persistedShareAcrossRegions.value
+  if (!enabling && !disabling) {
+    void doSave()
+    return
+  }
+  confirm.require({
+    header: t(
+      'setup.entityParameters.shareAcrossRegionsConfirmHeader',
+      'Share between regions',
+    ),
+    message: shareAcrossRegionsConfirmMessage(enabling),
+    icon: 'pi pi-exclamation-triangle',
+    acceptLabel: t('common.continue', 'Continue'),
+    rejectLabel: t('common.cancel', 'Cancel'),
+    accept: () => {
+      void doSave()
+    },
+  })
+}
+
+async function doSave(): Promise<void> {
   saving.value = true
   try {
     await updateEntityMeta(props.collection, {
@@ -270,7 +324,7 @@ onMounted(() => {
         icon="pi pi-check"
         :loading="saving"
         :disabled="loading"
-        @click="save"
+        @click="requestSave"
       />
     </div>
 
@@ -453,7 +507,7 @@ onMounted(() => {
                 hintTooltip(
                   t(
                     'setup.entityParameters.shareAcrossRegionsHint',
-                    'When on, this object has no Region field: rows are visible in every site (subject to object permissions and Owner row security). When off, system Region is stamped and filtered from each user’s home region. Turning on merges visibility of existing per-region rows; turning off restores Region without dropping the database column.',
+                    'When on, this object has no Region field: rows are visible in every site (subject to object permissions and Owner row security). When off, system Region is stamped and filtered from each user’s home region. Enabling merges cross-site visibility (avoid on Patient / Appointment unless intentional). Disabling restores Region and backfills NULL region rows to Default. Change is config-audited; packs/snapshots may set backendConfig.shareAcrossRegions too.',
                   ),
                 )
               "

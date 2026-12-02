@@ -38,4 +38,13 @@ describe('httpFlowAuth at-rest secrets', () => {
     const redacted = redactHttpFlowAuthForAdmin(sealed)
     expect(redacted).toEqual({ type: 'bearer', token: '', tokenSet: true })
   })
+
+  it('propagates decrypt failures instead of sending unauthenticated HTTP', () => {
+    process.env.AUTH_JWT_SECRET = 'test-jwt-secret-at-least-32-chars!!'
+    const sealed = sealHttpFlowAuth({ type: 'bearer', token: 'tok-1' })
+    process.env.AUTH_JWT_SECRET = 'rotated-jwt-secret-at-least-32-chars!'
+    expect(() => applyHttpFlowAuthHeaders({}, sealed)).toThrow(
+      /Failed to open sealed flow secret/,
+    )
+  })
 })

@@ -251,6 +251,9 @@ export async function exportDomainPack(
     if (backendConfig.rowLevelFilterByUserRegion === true) {
       packBackend.rowLevelFilterByUserRegion = true
     }
+    if (backendConfig.shareAcrossRegions === true) {
+      packBackend.shareAcrossRegions = true
+    }
     if (
       Array.isArray(backendConfig.automations) &&
       backendConfig.automations.length

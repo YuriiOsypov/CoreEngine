@@ -122,6 +122,11 @@ interface PackEntity {
     rowLevelReadAlsoIf?: string[]
     /** Peers with the same app role as the owner may read (MVP; Teams later). */
     rowLevelReadAlsoIfSameRole?: boolean
+    /**
+     * Omit system region_id (shared catalog-style object). Turning off later
+     * re-adds the field and backfills NULL region_id → Default.
+     */
+    shareAcrossRegions?: boolean
     /** Upserted by id into entities.backend_config.automations (does not wipe other rules). */
     automations?: EntityRecordAutomation[]
   }
@@ -494,12 +499,17 @@ function packEntityBackendOpts(entity: PackEntity) {
     entity.backendConfig && 'rowLevelReadAlsoIfSameRole' in entity.backendConfig
       ? entity.backendConfig.rowLevelReadAlsoIfSameRole
       : undefined
+  const shareAcrossRegions =
+    entity.backendConfig && 'shareAcrossRegions' in entity.backendConfig
+      ? Boolean(entity.backendConfig.shareAcrossRegions)
+      : undefined
   return {
     rowLevelSecurity,
     defaultFieldSensitivity,
     inheritOwnerFrom,
     rowLevelReadAlsoIf,
     rowLevelReadAlsoIfSameRole,
+    shareAcrossRegions,
   }
 }
 
@@ -513,6 +523,7 @@ for (const entity of packEntities) {
     inheritOwnerFrom,
     rowLevelReadAlsoIf,
     rowLevelReadAlsoIfSameRole,
+    shareAcrossRegions,
   } = packEntityBackendOpts(entity)
 
   if (await entityExists(apiName)) {
@@ -532,6 +543,7 @@ for (const entity of packEntities) {
       ...(rowLevelReadAlsoIfSameRole !== undefined
         ? { rowLevelReadAlsoIfSameRole }
         : {}),
+      ...(shareAcrossRegions !== undefined ? { shareAcrossRegions } : {}),
     })
   } else {
     console.log(`  create entity: ${apiName}`)
@@ -552,7 +564,8 @@ for (const entity of packEntities) {
       defaultFieldSensitivity !== undefined ||
       inheritOwnerFrom !== undefined ||
       rowLevelReadAlsoIf !== undefined ||
-      rowLevelReadAlsoIfSameRole !== undefined
+      rowLevelReadAlsoIfSameRole !== undefined ||
+      shareAcrossRegions !== undefined
     ) {
       await updateEntityMeta(apiName, {
         ...(rowLevelSecurity !== undefined ? { rowLevelSecurity } : {}),
@@ -564,6 +577,7 @@ for (const entity of packEntities) {
         ...(rowLevelReadAlsoIfSameRole !== undefined
           ? { rowLevelReadAlsoIfSameRole }
           : {}),
+        ...(shareAcrossRegions !== undefined ? { shareAcrossRegions } : {}),
       })
     }
   }

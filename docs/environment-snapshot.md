@@ -16,6 +16,8 @@ Admin snapshot API (Bearer admin JWT):
 
 Apply order: DDL → permissions (real matrix) → record automations + scheduled-task definitions → UI layouts / navigation / dashboards → reports → document template heads.
 
+Entity meta apply includes `backendConfig.shareAcrossRegions` when present (same registry sync as Setup → Share between regions). Export via domain-pack export writes the flag when true. Turning share off backfills NULL `region_id` to Default — see [`domain-packs.md`](./domain-packs.md#backendconfigshareacrossregions).
+
 Set `APP_ENV=sandbox` on the sandbox BFF. `GET /health` returns `environment: "sandbox"` and the UI shows an **inline Sandbox label** in the top bar (next to the app name). That flag is not stored in the snapshot.
 
 ## Sibling tool (environment manager)

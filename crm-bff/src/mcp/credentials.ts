@@ -178,3 +178,25 @@ export async function revokeMcpCredential(input: {
   )
   return Boolean(rows[0]?.id)
 }
+
+/** Soft-revoke every live MCP credential for a user (password change / deactivate). */
+export async function revokeAllMcpCredentialsForUser(
+  userId: string,
+): Promise<number> {
+  const id = String(userId || '').trim()
+  if (!id) return 0
+  try {
+    const rows = await query<{ id: string }>(
+      `UPDATE public.app_mcp_credentials
+       SET revoked_at = now()
+       WHERE user_id = $1::uuid
+         AND revoked_at IS NULL
+       RETURNING id`,
+      [id],
+    )
+    return rows.length
+  } catch (error) {
+    if (isMissingTable(error)) return 0
+    throw error
+  }
+}

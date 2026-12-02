@@ -87,12 +87,15 @@ export async function registerMcpApi(app: FastifyInstance): Promise<void> {
   const handler = async (request: FastifyRequest, reply: FastifyReply) => {
     let me
     try {
-      me = await requireAuthenticatedUser({
-        authorization: authHeaderFromRequest(request),
-        rolePreview: readRolePreviewHeader(
-          request.headers as Record<string, unknown>,
-        ),
-      })
+      me = await requireAuthenticatedUser(
+        {
+          authorization: authHeaderFromRequest(request),
+          rolePreview: readRolePreviewHeader(
+            request.headers as Record<string, unknown>,
+          ),
+        },
+        { allowMcpCredential: true },
+      )
     } catch (error) {
       const message = error instanceof Error ? error.message : ''
       if (message === PASSWORD_CHANGE_REQUIRED) {

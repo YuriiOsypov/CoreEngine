@@ -81,4 +81,12 @@ Outbound automation destinations for pack webhook keys are configured under **Se
 
 Do **not** hand-write vertical `CREATE TABLE` into kernel migrations. Keep industry vocabulary in the pack (or customer Setup), so other customers stay on a shared kernel.
 
+### `backendConfig.shareAcrossRegions`
+
+Packs and environment snapshots may set `backendConfig.shareAcrossRegions: true` to omit system `region_id` (catalog-style objects visible in every site). Document objects stay regionless via the documents pack / hardcoded list — prefer that path for `doc_*`.
+
+- **Enable** removes Region isolation for that object (config-audited in Setup; pack apply goes through the same `updateEntityMeta` sync).
+- **Disable** restores the Region field and **backfills NULL `region_id` → Default** so scoped users do not lose rows created while shared.
+- Do **not** enable on Patient / Appointment (or similar PII / booking) data unless cross-site visibility is intentional. Setup prompts before flipping the toggle.
+
 Custom Vue blocks for a vertical UI: [`custom-blocks.md`](./custom-blocks.md) (`registerCustomBlock`) — packs still choose *where* those blocks appear in layouts.

@@ -4,12 +4,24 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const postgresFetchMe = vi.fn()
 const hasAppUsers = vi.fn()
 const postgresListUsers = vi.fn()
+const resolveMeFromMcpToken = vi.fn()
 
 vi.mock('./postgresUsers.js', () => ({
   hasAppUsers: (...args: unknown[]) => hasAppUsers(...args),
   postgresFetchMe: (...args: unknown[]) => postgresFetchMe(...args),
   postgresListUsers: (...args: unknown[]) => postgresListUsers(...args),
 }))
+
+vi.mock('../mcp/credentials.js', async () => {
+  const actual = await vi.importActual<typeof import('../mcp/credentials.js')>(
+    '../mcp/credentials.js',
+  )
+  return {
+    ...actual,
+    resolveMeFromMcpToken: (...args: unknown[]) =>
+      resolveMeFromMcpToken(...args),
+  }
+})
 
 import { signAccessToken } from '../auth/jwt.js'
 import { fetchMe } from './usersAdapter.js'
@@ -32,6 +44,7 @@ describe('fetchMe JWT verification', () => {
   beforeEach(() => {
     hasAppUsers.mockReset()
     postgresFetchMe.mockReset()
+    resolveMeFromMcpToken.mockReset()
     hasAppUsers.mockResolvedValue(true)
     process.env.AUTH_JWT_SECRET = 'test-bff-secret-at-least-32-chars!!'
     process.env.DIRECTUS_TOKEN = 'server-static-token'
@@ -125,5 +138,30 @@ describe('fetchMe JWT verification', () => {
     expect(me.adminAccess).toBe(false)
     expect(me.roleAdminAccess).toBe(false)
     expect(postgresFetchMe).toHaveBeenCalledWith('deleted-admin', expect.any(Object))
+  })
+
+  it('refuses ce_mcp_ tokens unless allowMcpCredential is set', async () => {
+    resolveMeFromMcpToken.mockResolvedValue({
+      id: 'admin-1',
+      adminAccess: true,
+      roleAdminAccess: true,
+      mcpCredentialId: 'cred-1',
+      mcpScopes: ['read'],
+      mustChangePassword: false,
+    })
+
+    const denied = await fetchMe({
+      authorization: 'Bearer ce_mcp_test_token_value',
+    })
+    expect(denied.id).toBeNull()
+    expect(resolveMeFromMcpToken).not.toHaveBeenCalled()
+
+    const allowed = await fetchMe({
+      authorization: 'Bearer ce_mcp_test_token_value',
+      allowMcpCredential: true,
+    })
+    expect(allowed.id).toBe('admin-1')
+    expect(allowed.mcpCredentialId).toBe('cred-1')
+    expect(resolveMeFromMcpToken).toHaveBeenCalledTimes(1)
   })
 })

@@ -10,7 +10,26 @@ import {
 } from '../adapters/recordsAdapter.js'
 import type { MeUser } from '../adapters/usersAdapter.js'
 import { resolveMeFromBookingApiKey } from '../booking/bookingAuth.js'
+import {
+  assertAvailabilityRange,
+  assertDurationMatches,
+  assertNotInPast,
+  AVAILABILITY_ROW_LIMIT,
+  BOOKING_AUTH_MAX_FAILURES,
+  BOOKING_AUTH_WINDOW_MS,
+  bookingAuthRateLimitKey,
+  bookingPractitionerLockKey,
+  intervalContained,
+} from '../booking/bookingGuards.js'
+import { resolveRegionIdForLocation } from '../booking/bookingRegions.js'
 import { fkIdFromValue } from '../adapters/records/relations.js'
+import {
+  rateLimitConsume,
+  rateLimitPeek,
+  rateLimitReset,
+} from '../auth/rateLimit.js'
+import { resolveRegionScope } from '../auth/regionContext.js'
+import { withAdvisoryLock } from '../db/advisoryLock.js'
 import { query } from '../db/pool.js'
 
 function authHeader(request: FastifyRequest): string | null {
@@ -19,6 +38,10 @@ function authHeader(request: FastifyRequest): string | null {
     : typeof request.headers['x-booking-key'] === 'string'
       ? `Bearer ${request.headers['x-booking-key']}`
       : null
+}
+
+function clientIp(request: FastifyRequest): string {
+  return typeof request.ip === 'string' && request.ip ? request.ip : 'anon'
 }
 
 function asObject(value: unknown): Record<string, unknown> {
@@ -73,6 +96,7 @@ function catalogLabel(
  * 1) explicit practitioner_service links
  * 2) fallback: practitioners linked to the service's Profile (M2M junction
  *    `practitioner_profile` and/or legacy `practitioner.profile_id`)
+ * When `practitionerId` is set, returns it only if they are in that set.
  */
 async function resolvePractitionerIdsForService(options: {
   serviceId: string
@@ -80,7 +104,7 @@ async function resolvePractitionerIdsForService(options: {
   me: MeUser
   practitionerId?: string | null
 }): Promise<string[]> {
-  if (options.practitionerId) return [options.practitionerId]
+  const requested = String(options.practitionerId || '').trim()
 
   const links = await findManyRecords('practitioner_service', {
     filter: { service_id: { _eq: options.serviceId } },
@@ -88,34 +112,42 @@ async function resolvePractitionerIdsForService(options: {
     limit: 2000,
     access: { me: options.me },
   })
-  const fromLinks = [
+  let allowed = [
     ...new Set(
       links.nodes
         .map((n) => fkIdFromValue(n.practitioner_id))
         .filter((id): id is string => Boolean(id)),
     ),
   ]
-  if (fromLinks.length) return fromLinks
 
-  const profileId = options.serviceProfileId
-    ? String(fkIdFromValue(options.serviceProfileId) || options.serviceProfileId).trim()
-    : ''
-  if (!profileId) return []
+  if (!allowed.length) {
+    const profileId = options.serviceProfileId
+      ? String(
+          fkIdFromValue(options.serviceProfileId) || options.serviceProfileId,
+        ).trim()
+      : ''
+    if (profileId) {
+      const viaProfile = await query<{ id: string }>(
+        `SELECT DISTINCT p.record_id::text AS id
+         FROM crm_schema.practitioner p
+         WHERE p.is_deleted = false
+           AND (
+             p.profile_id = $1
+             OR EXISTS (
+               SELECT 1 FROM crm_schema.practitioner_profile j
+               WHERE j.practitioner_id = p.record_id AND j.profile_id = $1
+             )
+           )`,
+        [profileId],
+      )
+      allowed = viaProfile.map((row) => row.id)
+    }
+  }
 
-  const viaProfile = await query<{ id: string }>(
-    `SELECT DISTINCT p.record_id::text AS id
-     FROM crm_schema.practitioner p
-     WHERE p.is_deleted = false
-       AND (
-         p.profile_id = $1
-         OR EXISTS (
-           SELECT 1 FROM crm_schema.practitioner_profile j
-           WHERE j.practitioner_id = p.record_id AND j.profile_id = $1
-         )
-       )`,
-    [profileId],
-  )
-  return viaProfile.map((row) => row.id)
+  if (requested) {
+    return allowed.includes(requested) ? [requested] : []
+  }
+  return allowed
 }
 
 function overlaps(
@@ -127,15 +159,85 @@ function overlaps(
   return aStart < bEnd && bStart < aEnd
 }
 
+async function findPatientIdByEmailCi(
+  email: string,
+  me: MeUser,
+): Promise<string | null> {
+  const scope = await resolveRegionScope(me)
+  if (scope.mode === 'deny') return null
+  const params: unknown[] = [email]
+  let regionSql = ''
+  if (scope.mode === 'scoped' && scope.regionId) {
+    regionSql = ' AND region_id = $2::uuid'
+    params.push(scope.regionId)
+  }
+  const rows = await query<{ id: string }>(
+    `SELECT record_id::text AS id
+     FROM crm_schema.patient
+     WHERE is_deleted = false
+       AND lower(trim(email)) = lower(trim($1::text))
+       ${regionSql}
+     LIMIT 1`,
+    params,
+  )
+  return rows[0]?.id ?? null
+}
+
+async function intakeCoversSlot(options: {
+  me: MeUser
+  practitionerId: string
+  startsAt: Date
+  endsAt: Date
+}): Promise<boolean> {
+  const slots = await findManyRecords('crm_schedule', {
+    filter: {
+      _and: [
+        { provider: { _eq: options.practitionerId } },
+        { type: { _eq: 'intake' } },
+        { date_start: { _lte: options.startsAt.toISOString() } },
+        { date_end: { _gte: options.endsAt.toISOString() } },
+      ],
+    },
+    fields: ['id', 'date_start', 'date_end'],
+    limit: 20,
+    access: { me: options.me },
+  })
+  return slots.nodes.some((n) =>
+    intervalContained(
+      new Date(String(n.date_start)),
+      new Date(String(n.date_end)),
+      options.startsAt,
+      options.endsAt,
+    ),
+  )
+}
+
 async function requireBookingMe(
   request: FastifyRequest,
-  reply: { status: (c: number) => { send: (b: unknown) => unknown } },
+  reply: {
+    status: (c: number) => { send: (b: unknown) => unknown }
+    header: (name: string, value: unknown) => unknown
+  },
 ): Promise<MeUser | null> {
+  const failKey = bookingAuthRateLimitKey(clientIp(request))
+  const locked = rateLimitPeek(failKey, BOOKING_AUTH_MAX_FAILURES)
+  if (!locked.ok) {
+    reply.header('retry-after', String(locked.retryAfterSec))
+    reply.status(429).send({ error: 'Too many booking auth attempts' })
+    return null
+  }
+
   const me = await resolveMeFromBookingApiKey(authHeader(request))
   if (!me?.id) {
+    rateLimitConsume(failKey, BOOKING_AUTH_MAX_FAILURES, BOOKING_AUTH_WINDOW_MS)
+    request.log.warn(
+      { ip: clientIp(request), reason: 'booking_api_key_rejected' },
+      'Booking API key rejected',
+    )
     reply.status(401).send({ error: 'Booking API key required' })
     return null
   }
+  rateLimitReset(failKey)
   return me
 }
 
@@ -308,8 +410,15 @@ export async function registerBookingRestApi(app: FastifyInstance): Promise<void
     const rangeEnd = new Date(String(body.rangeEnd || ''))
     const practitionerId =
       body.practitionerId == null ? null : String(body.practitionerId).trim()
-    if (!serviceId || Number.isNaN(rangeStart.getTime()) || Number.isNaN(rangeEnd.getTime())) {
+    if (!serviceId) {
       return reply.status(400).send({ error: 'serviceId, rangeStart, rangeEnd required' })
+    }
+    try {
+      assertAvailabilityRange(rangeStart, rangeEnd)
+    } catch (error) {
+      return reply.status(400).send({
+        error: error instanceof Error ? error.message : 'Invalid range',
+      })
     }
 
     const service = await findOneRecord('service', serviceId, null, { me })
@@ -326,7 +435,7 @@ export async function registerBookingRestApi(app: FastifyInstance): Promise<void
       practitionerId,
     })
     if (!practitionerIds.length) {
-      return { openWindows: [], busy: [], durationMinutes }
+      return { openWindows: [], busy: [], durationMinutes, truncated: false }
     }
 
     const slots = await findManyRecords('crm_schedule', {
@@ -339,7 +448,7 @@ export async function registerBookingRestApi(app: FastifyInstance): Promise<void
         ],
       },
       fields: ['id', 'provider', 'date_start', 'date_end', 'type'],
-      limit: 5000,
+      limit: AVAILABILITY_ROW_LIMIT,
       access: { me },
     })
 
@@ -359,7 +468,7 @@ export async function registerBookingRestApi(app: FastifyInstance): Promise<void
         ],
       },
       fields: ['id', 'practitioner_id', 'starts_at', 'ends_at', 'status'],
-      limit: 5000,
+      limit: AVAILABILITY_ROW_LIMIT,
       access: { me },
     })
 
@@ -387,7 +496,11 @@ export async function registerBookingRestApi(app: FastifyInstance): Promise<void
       })
       .filter(Boolean)
 
-    return { openWindows, busy, durationMinutes }
+    const truncated =
+      slots.nodes.length >= AVAILABILITY_ROW_LIMIT ||
+      appointments.nodes.length >= AVAILABILITY_ROW_LIMIT
+
+    return { openWindows, busy, durationMinutes, truncated }
   })
 
   app.post('/api/v1/booking/appointments', async (request, reply) => {
@@ -396,6 +509,8 @@ export async function registerBookingRestApi(app: FastifyInstance): Promise<void
     const body = asObject(request.body)
     const practitionerId = String(body.practitionerId || '').trim()
     const serviceId = String(body.serviceId || '').trim()
+    const locationId =
+      body.locationId == null ? '' : String(body.locationId).trim()
     const startsAt = new Date(String(body.startsAt || ''))
     const endsAt = new Date(String(body.endsAt || ''))
     const idempotencyKey = String(body.idempotencyKey || '').trim()
@@ -418,7 +533,65 @@ export async function registerBookingRestApi(app: FastifyInstance): Promise<void
       return reply.status(400).send({ error: 'Invalid appointment payload' })
     }
 
-    // Idempotent replay
+    try {
+      assertNotInPast(startsAt)
+    } catch (error) {
+      return reply.status(400).send({
+        error: error instanceof Error ? error.message : 'Invalid start',
+      })
+    }
+
+    const service = await findOneRecord('service', serviceId, null, { me })
+    const durationMinutes = Number(service.duration_minutes ?? 30)
+    try {
+      assertDurationMatches(startsAt, endsAt, durationMinutes)
+    } catch (error) {
+      return reply.status(400).send({
+        error: error instanceof Error ? error.message : 'Invalid duration',
+      })
+    }
+
+    const allowedPractitioners = await resolvePractitionerIdsForService({
+      serviceId,
+      serviceProfileId:
+        service.profile_id == null ? null : String(service.profile_id),
+      me,
+      practitionerId,
+    })
+    if (!allowedPractitioners.length) {
+      return reply
+        .status(400)
+        .send({ error: 'Practitioner does not offer this service' })
+    }
+
+    if (
+      !(await intakeCoversSlot({ me, practitionerId, startsAt, endsAt }))
+    ) {
+      return reply
+        .status(400)
+        .send({ error: 'Time is outside an open intake window' })
+    }
+
+    const scope = await resolveRegionScope(me)
+    let regionStamp: Record<string, string> = {}
+    if (scope.mode === 'all') {
+      if (!locationId) {
+        return reply
+          .status(400)
+          .send({ error: 'locationId required for all-regions booking user' })
+      }
+      const regionId = await resolveRegionIdForLocation(locationId)
+      if (!regionId) {
+        return reply.status(400).send({
+          error: 'No active region is linked to this location',
+        })
+      }
+      regionStamp = { region_id: regionId }
+    } else if (scope.mode === 'deny') {
+      return reply.status(403).send({ error: 'Region scope denied' })
+    }
+
+    // Idempotent replay (unique index also covers concurrent same-key creates)
     const existingByKey = await findManyRecords('appointment', {
       filter: { booking_idempotency_key: { _eq: idempotencyKey } },
       fields: ['id', 'patient_id', 'booking_idempotency_key'],
@@ -432,106 +605,118 @@ export async function registerBookingRestApi(app: FastifyInstance): Promise<void
       }
     }
 
-    // Conflict check against any non-canceled appointment
-    const conflicts = await findManyRecords('appointment', {
-      filter: {
-        _and: [
-          { practitioner_id: { _eq: practitionerId } },
-          { starts_at: { _lt: endsAt.toISOString() } },
-          { ends_at: { _gt: startsAt.toISOString() } },
-          {
-            _or: [
-              { status: { _null: true } },
-              { status: { _nin: ['canceled', 'cancelled'] } },
+    const locked = await withAdvisoryLock(
+      bookingPractitionerLockKey(practitionerId),
+      async () => {
+        // Conflict check against any non-canceled appointment (under lock)
+        const conflicts = await findManyRecords('appointment', {
+          filter: {
+            _and: [
+              { practitioner_id: { _eq: practitionerId } },
+              { starts_at: { _lt: endsAt.toISOString() } },
+              { ends_at: { _gt: startsAt.toISOString() } },
+              {
+                _or: [
+                  { status: { _null: true } },
+                  { status: { _nin: ['canceled', 'cancelled'] } },
+                ],
+              },
             ],
           },
-        ],
-      },
-      fields: ['id', 'starts_at', 'ends_at'],
-      limit: 20,
-      access: { me },
-    })
-    const hit = conflicts.nodes.some((n) =>
-      overlaps(
-        startsAt,
-        endsAt,
-        new Date(String(n.starts_at)),
-        new Date(String(n.ends_at)),
-      ),
-    )
-    if (hit) {
-      return reply.status(409).send({ error: 'Slot no longer available' })
-    }
-
-    // Match patient by email then phone
-    let patientId: string | null = null
-    const byEmail = await findManyRecords('patient', {
-      filter: { email: { _eq: email } },
-      fields: ['id', 'email', 'phone', 'name'],
-      limit: 1,
-      access: { me },
-    })
-    if (byEmail.nodes[0]?.id) {
-      patientId = String(byEmail.nodes[0].id)
-    } else {
-      const byPhone = await findManyRecords('patient', {
-        filter: { phone: { _eq: phone } },
-        fields: ['id', 'email', 'phone', 'name'],
-        limit: 1,
-        access: { me },
-      })
-      if (byPhone.nodes[0]?.id) patientId = String(byPhone.nodes[0].id)
-    }
-    if (!patientId) {
-      const createdPatient = await createRecord(
-        'patient',
-        { name, phone, email },
-        ['id'],
-        { access: { me } },
-      )
-      patientId = String(createdPatient.id)
-    }
-
-    try {
-      const created = await createRecord(
-        'appointment',
-        {
-          name: `${name} @ ${startsAt.toISOString()}`,
-          starts_at: startsAt.toISOString(),
-          ends_at: endsAt.toISOString(),
-          patient_id: patientId,
-          practitioner_id: practitionerId,
-          service_id: serviceId,
-          status: 'confirmed',
-          booking_idempotency_key: idempotencyKey,
-          ...(body.locationId
-            ? { location_id: String(body.locationId) }
-            : {}),
-        },
-        ['id', 'patient_id'],
-        { access: { me } },
-      )
-      return {
-        appointmentId: String(created.id),
-        patientId,
-      }
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error)
-      if (/unique|duplicate|idempotency/i.test(message)) {
-        const again = await findManyRecords('appointment', {
-          filter: { booking_idempotency_key: { _eq: idempotencyKey } },
-          fields: ['id', 'patient_id'],
-          limit: 1,
+          fields: ['id', 'starts_at', 'ends_at'],
+          limit: 20,
           access: { me },
         })
-        if (again.nodes[0]) {
-          return {
-            appointmentId: String(again.nodes[0].id),
-            patientId: String(again.nodes[0].patient_id ?? patientId),
-          }
+        const hit = conflicts.nodes.some((n) =>
+          overlaps(
+            startsAt,
+            endsAt,
+            new Date(String(n.starts_at)),
+            new Date(String(n.ends_at)),
+          ),
+        )
+        if (hit) {
+          return { conflict: true as const }
         }
-      }
-      throw error
+
+        // Match patient by email (case-insensitive) then phone.
+        // Trusted hub only: attaches without contact verification; response
+        // returns patientId (existence oracle) — see docs/booking-connector.md.
+        let patientId: string | null = await findPatientIdByEmailCi(email, me)
+        if (!patientId) {
+          const byPhone = await findManyRecords('patient', {
+            filter: { phone: { _eq: phone } },
+            fields: ['id', 'email', 'phone', 'name'],
+            limit: 1,
+            access: { me },
+          })
+          if (byPhone.nodes[0]?.id) patientId = String(byPhone.nodes[0].id)
+        }
+        if (!patientId) {
+          const createdPatient = await createRecord(
+            'patient',
+            { name, phone, email, ...regionStamp },
+            ['id'],
+            { access: { me } },
+          )
+          patientId = String(createdPatient.id)
+        }
+
+        try {
+          const created = await createRecord(
+            'appointment',
+            {
+              name: `${name} @ ${startsAt.toISOString()}`,
+              starts_at: startsAt.toISOString(),
+              ends_at: endsAt.toISOString(),
+              patient_id: patientId,
+              practitioner_id: practitionerId,
+              service_id: serviceId,
+              status: 'confirmed',
+              booking_idempotency_key: idempotencyKey,
+              ...(locationId ? { location_id: locationId } : {}),
+              ...regionStamp,
+            },
+            ['id', 'patient_id'],
+            { access: { me } },
+          )
+          return {
+            conflict: false as const,
+            appointmentId: String(created.id),
+            patientId,
+          }
+        } catch (error) {
+          const message =
+            error instanceof Error ? error.message : String(error)
+          if (/unique|duplicate|idempotency/i.test(message)) {
+            const again = await findManyRecords('appointment', {
+              filter: { booking_idempotency_key: { _eq: idempotencyKey } },
+              fields: ['id', 'patient_id'],
+              limit: 1,
+              access: { me },
+            })
+            if (again.nodes[0]) {
+              return {
+                conflict: false as const,
+                appointmentId: String(again.nodes[0].id),
+                patientId: String(again.nodes[0].patient_id ?? patientId),
+              }
+            }
+          }
+          throw error
+        }
+      },
+    )
+
+    if (!locked.acquired) {
+      return reply.status(409).send({ error: 'Slot no longer available' })
+    }
+    if (locked.value.conflict) {
+      return reply.status(409).send({ error: 'Slot no longer available' })
+    }
+    return {
+      appointmentId: locked.value.appointmentId,
+      patientId: locked.value.patientId,
     }
   })
 

@@ -604,9 +604,91 @@ async function seedSystemFields(
   }
 }
 
+/** Prefer seeded Default region; else first active region (fail closed). */
+export async function resolveDefaultRegionIdForBackfill(): Promise<string> {
+  const preferred = await query<{ id: string }>(
+    `SELECT id::text AS id
+     FROM public.app_regions
+     WHERE lower(name) = 'default' AND is_active = true
+     LIMIT 1`,
+  )
+  if (preferred[0]?.id) return preferred[0].id
+  const any = await query<{ id: string }>(
+    `SELECT id::text AS id
+     FROM public.app_regions
+     WHERE is_active = true
+     ORDER BY name ASC
+     LIMIT 1`,
+  )
+  if (!any[0]?.id) {
+    throw new Error(
+      'No active region available to backfill NULL region_id rows',
+    )
+  }
+  return any[0].id
+}
+
+/**
+ * Stamp NULL region_id rows to Default after Share between regions is turned off.
+ * Without this, scoped users never see rows created while the object was shared.
+ */
+export async function backfillNullRegionIdsForEntity(
+  entityApiName: string,
+  backendConfig: unknown,
+): Promise<number> {
+  const apiName = String(entityApiName || '')
+    .trim()
+    .toLowerCase()
+  if (!apiName) return 0
+  const regionId = await resolveDefaultRegionIdForBackfill()
+  const storage = resolveCrmStorageConfig(backendConfig, apiName)
+
+  if (storage.storage === 'typed') {
+    const table = storage.table || apiName
+    const cols = await query<{ column_name: string }>(
+      `SELECT column_name
+       FROM information_schema.columns
+       WHERE table_schema = $1
+         AND table_name = $2
+         AND column_name = 'region_id'
+       LIMIT 1`,
+      [storage.schema, table],
+    )
+    if (!cols[0]) return 0
+    const updated = await query<{ id: string }>(
+      `UPDATE ${quoteIdent(storage.schema)}.${quoteIdent(table)}
+       SET region_id = $1
+       WHERE region_id IS NULL
+       RETURNING record_id::text AS id`,
+      [regionId],
+    )
+    return updated.length
+  }
+
+  const updated = await query<{ id: string }>(
+    `UPDATE public.business_records
+     SET region_id = $1,
+         data = jsonb_set(
+           COALESCE(data, '{}'::jsonb),
+           '{region_id}',
+           to_jsonb($1::text),
+           true
+         )
+     WHERE entity_api_name = $2
+       AND (
+         region_id IS NULL
+         OR NULLIF(BTRIM(data->>'region_id'), '') IS NULL
+       )
+     RETURNING id::text AS id`,
+    [regionId, apiName],
+  )
+  return updated.length
+}
+
 /**
  * Align system `region_id` with Setup → Share between regions.
  * Does not DROP the physical column (data safety); unique indexes are rebuilt.
+ * Turning share off re-seeds the field and backfills NULL region_id → Default.
  */
 export async function syncEntityRegionFieldForShareFlag(
   entityApiName: string,
@@ -675,6 +757,9 @@ export async function syncEntityRegionFieldForShareFlag(
       includeBackfill: false,
     })
     if (ddl.length) await applyDdlActions(ddl)
+    // Rows created while shared have NULL region_id — stamp Default so scoped
+    // users can see them again (mirrors upgrade migrate 202611300006).
+    await backfillNullRegionIdsForEntity(apiName, entity.backend_config)
   }
 
   const unique = await planUniqueIndexActions(apiName)

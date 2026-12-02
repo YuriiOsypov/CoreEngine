@@ -649,6 +649,10 @@ export async function hashPasswordForUser(
   )
   await revokeAllRefreshTokensForUser(userId)
   await invalidateAccessTokensForUser(userId)
+  const { revokeAllMcpCredentialsForUser } = await import(
+    '../mcp/credentials.js'
+  )
+  await revokeAllMcpCredentialsForUser(userId)
 }
 
 export async function bffChangePassword(input: {
@@ -680,5 +684,9 @@ export async function bffChangePassword(input: {
   )
   await revokeAllRefreshTokensForUser(user.id)
   await invalidateAccessTokensForUser(user.id)
+  const { revokeAllMcpCredentialsForUser } = await import(
+    '../mcp/credentials.js'
+  )
+  await revokeAllMcpCredentialsForUser(user.id)
   return { ok: true }
 }

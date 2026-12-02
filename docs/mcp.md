@@ -28,6 +28,10 @@ Off by default. Production: enable only when you intend external MCP clients to 
 
 `/api/v1/mcp` accepts **only** opaque MCP credentials (`ce_mcp_…`), not the browser web-session JWT or refresh token. Sharing the web session would risk refresh-reuse revocation and lockouts when two clients race.
 
+**Isolation (reverse):** `ce_mcp_…` tokens are **refused** on GraphQL, REST records, Setup, and other Bearer endpoints (`fetchMe` requires `allowMcpCredential`). They are not admin session substitutes.
+
+Password change / admin password set / user deactivation **revokes all** of that user’s MCP credentials (same moment as refresh + access invalidation).
+
 Create a credential in the UI:
 
 1. Sign in as an admin (local login or SSO).

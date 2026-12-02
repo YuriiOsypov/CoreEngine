@@ -196,18 +196,12 @@ export function redactHttpFlowAuthForAdmin(raw: unknown): HttpFlowAuthConfig {
   }
 }
 
-/** Merge auth into outbound headers (opens sealed values). */
+/** Merge auth into outbound headers (opens sealed values). Propagates decrypt errors. */
 export function applyHttpFlowAuthHeaders(
   headers: Record<string, string>,
   authRaw: unknown,
 ): Record<string, string> {
-  const auth = (() => {
-    try {
-      return openHttpFlowAuth(authRaw)
-    } catch {
-      return { type: 'none' as const }
-    }
-  })()
+  const auth = openHttpFlowAuth(authRaw)
 
   const next = { ...headers }
   if (auth.type === 'bearer' && auth.token) {

@@ -128,6 +128,13 @@ Without that backfill, scoped users would see **no** legacy rows (filter is `reg
 | Split into clinics / sites | Setup → Regions: create regions; reassign users’ home region; move or re-stamp business rows’ `region_id`; grant **Access all regions** only to operators who need cross-site lists/reports (audited). Clear auto-granted admin all-regions where you want fail-closed admins |
 | Unique-index conflicts on backfill | Pre-existing duplicate unique keys that only collided once `region_id` was filled can abort migrate — dedupe those rows, then re-run `registry:migrate` |
 
+### Region profile + Location (`202612010001` / `202612010002`)
+
+- **`202612010001`** — `app_regions` profile columns (`address`, `logo` → `files`, `phone`, `email`, `note`); unhides PLATFORM `regions`; seeds Block / Compact / Page layouts. Idempotent field upserts; layouts use `ON CONFLICT DO NOTHING` (customized layouts are kept).
+- **`202612010002`** — `app_regions.location` (UUID) + registry M2O → clinic pack `location` (relation insert no-ops until that entity exists). Patches seeded layouts to expose Location. Needed for ScheduleEngine booking region stamp.
+
+Apply clinic pack (or create a Location object) before expecting the Region → Location lookup to resolve. Profile edits stay on `/object/regions/:id`; create/delete remain Setup → Regions.
+
 ### Region-first indexes (`202612020001`)
 
 Scoped reads always filter `region_id = …`, so on every region-scoped `crm_schema` table the migrate (and Schema sync for new objects) builds:

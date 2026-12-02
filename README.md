@@ -116,7 +116,8 @@ npm run ui             # http://127.0.0.1:4100
 | [`docs/n8n-bff-flows.md`](docs/n8n-bff-flows.md) | Setup → External Flows + GraphQL write-back (n8n / Activepieces) |
 | [`docs/mcp.md`](docs/mcp.md) | Opt-in BFF MCP: `ce_mcp_…` (default read), which writes need approval, prompt-injection warning, FLS, HTTPS, in-process rate limit |
 | [`docs/environment-snapshot.md`](docs/environment-snapshot.md) | Environment manager: snapshot API, `APP_ENV=sandbox`, sibling `coreEngine-env` (seed / diff / config-only deploy) |
-| [`docs/upgrading.md`](docs/upgrading.md) | Pull → migrate → rebuild; Regions Default backfill + admin all-regions grant |
+| [`docs/booking-connector.md`](docs/booking-connector.md) | ScheduleEngine `/api/v1/booking/*` — enable, region stamp, **limitations** (trusted hub, advisory lock, caps) |
+| [`docs/upgrading.md`](docs/upgrading.md) | Pull → migrate → rebuild; Regions Default backfill + admin all-regions grant; region profile / composite indexes |
 | [`docs/backup-restore.md`](docs/backup-restore.md) | Postgres dump / restore |
 | [`docs/generate-document-api.md`](docs/generate-document-api.md) | Automation `generateDocument` |
 | [`docs/custom-blocks.md`](docs/custom-blocks.md) | `registerCustomBlock` extensions |

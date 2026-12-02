@@ -11,6 +11,8 @@ BOOKING_SERVICE_USER_ID=<app_users.backend_user_id>
 
 The service user must be allowed to read/write clinic catalog objects (`location`, `profile`, `service`, `practitioner`, `practitioner_service`, `crm_schedule`, `patient`, `appointment`) under normal object ACL + region scope.
 
+**Key ops:** rotate by changing `BOOKING_API_KEY` and restarting the BFF (one static env key; no in-app rotation API). Failed key attempts are rate-limited per client IP (`rateLimitConsume`) and logged as `booking_api_key_rejected`.
+
 ## Endpoints
 
 All require `Authorization: Bearer <BOOKING_API_KEY>` (or `X-Booking-Key`).
@@ -21,10 +23,12 @@ All require `Authorization: Bearer <BOOKING_API_KEY>` (or `X-Booking-Key`).
 | GET | `/api/v1/booking/profiles` | Active profiles |
 | GET | `/api/v1/booking/services` | Services (`profileId`, `locationId`) |
 | GET | `/api/v1/booking/practitioners` | Practitioners (optional `serviceId` via M2M) |
-| POST | `/api/v1/booking/availability` | Open `crm_schedule` intake windows + busy appointments |
+| POST | `/api/v1/booking/availability` | Open `crm_schedule` intake windows + busy appointments (max 31-day range; row cap 1000; may set `truncated`) |
 | POST | `/api/v1/booking/appointments` | Find/create patient; create **confirmed** appointment |
 
 Appointments use `booking_idempotency_key` (unique) and `status=confirmed`. The hub holds capacity until email confirm; CoreEngine does not store Draft booking rows for this funnel.
+
+**Create checks:** start not in the past; `endsAt = startsAt + service.duration_minutes`; practitioner offers the service; slot fully inside an open `crm_schedule` intake window; per-practitioner advisory lock around conflict check + insert (concurrent double-book → 409).
 
 Clinic pack seeds the catalog objects — re-apply with `npm run platform:apply-pack -- clinic` on existing DBs after pull.
 
@@ -34,3 +38,21 @@ Clinic pack seeds the catalog objects — re-apply with `npm run platform:apply-
 - **Region** = operational site / ACL partition (e.g. Como, Milan).
 - Assign on **Region** record: field **Location** (M2O) → Location. Persisted on `app_regions.location` (migration `202612010002_region_location_m2o`).
 - Do **not** type the location name as free text — select it from the lookup list (UUID).
+- All-regions service users **must** send `locationId` on create; BFF stamps `region_id` from that mapping. Scoped service users keep identity stamp (no client `region_id`).
+
+## Patient matching (trusted hub)
+
+Create matches an existing patient by **case-insensitive email**, then phone, else creates one. The response returns `patientId`, so it confirms whether a patient already exists. Acceptable when ScheduleEngine (or another trusted hub) has already verified contact; do **not** expose this API publicly without verification / captcha / OTP.
+
+## Limitations (shipped)
+
+| Topic | Behavior |
+|-------|----------|
+| **Trust boundary** | Opaque static `BOOKING_API_KEY` (env). No per-call audit table beyond BFF warn logs on 401; rotate by changing env + restart. Failed attempts are IP rate-limited. |
+| **Public exposure** | Not safe as a raw public internet API: patient match returns `patientId` (existence oracle); no OTP / captcha on create. Put ScheduleEngine (or equivalent) in front with verified contact. |
+| **Double-book** | Conflict check + create are serialized with a **per-practitioner Postgres advisory lock** (409 if busy / overlap). There is **no** GiST / `EXCLUDE` constraint on appointment time ranges yet — multi-replica BFF still relies on that lock + unique idempotency key. |
+| **Availability** | Range capped at **31 days**; schedule/busy queries capped at **1000** rows each (`truncated: true` when hit). Hub must page or narrow the window. |
+| **Region stamp** | All-regions service user **requires** `locationId`; BFF stamps `region_id` from Region→Location. Unmapped location → 400. Scoped service user uses identity region only. |
+| **Slot validation** | Create rejects past starts, duration mismatch vs `service.duration_minutes`, practitioners who do not offer the service, and times outside an open `crm_schedule` intake window. |
+| **Draft holds** | CoreEngine stores **confirmed** appointments only; capacity hold until email confirm lives in the hub. |
+| **Clinic pack** | Catalog objects (`location`, `service`, …) come from the clinic domain pack; Region **Location** M2O needs that pack applied. |

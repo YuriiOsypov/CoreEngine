@@ -46,6 +46,7 @@ import {
 } from '../auth/accessGuards.js'
 import { resolveListVisibility } from '../auth/listVisibility.js'
 import { actorIdFromMe, applyRolePreview } from '../auth/rolePreview.js'
+import { listAvailableRegionIdsForMe } from '../auth/regionContext.js'
 // Re-export for existing tests / callers.
 export {
   requireAdminAccess,
@@ -1064,9 +1065,18 @@ export const resolvers = {
       __: unknown,
       ctx: GraphQlAuthContext,
     ) => {
-      // Authenticated users may list active regions for home-region / create pickers.
-      await requireAuthenticatedUser(ctx)
-      return (await listAppRegionsAdmin()).filter((region) => region.isActive)
+      // Home-region / create pickers: admin or all-regions → every active region;
+      // scoped users → only listAvailableRegionIdsForMe (usually their home).
+      const me = await requireAuthenticatedUser(ctx)
+      const allowAll = Boolean(
+        me.accessAllRegions || me.adminAccess || me.roleAdminAccess,
+      )
+      const active = (await listAppRegionsAdmin()).filter(
+        (region) => region.isActive,
+      )
+      if (allowAll) return active
+      const allowed = new Set(await listAvailableRegionIdsForMe(me))
+      return active.filter((region) => allowed.has(region.id))
     },
 
     users: async (
@@ -2011,11 +2021,18 @@ export const resolvers = {
       }
       await updateEntityMeta(entityApiName, after)
       clearCrmStorageCache()
+      const shareToggled =
+        shareAcrossRegions !== undefined &&
+        Boolean(before.shareAcrossRegions) !== Boolean(shareAcrossRegions)
       await recordConfigAudit(me, {
         action: 'UPDATE',
         resourceType: 'entity',
         resourceKey: entityApiName,
-        summary: `Updated entity meta ${entityApiName}`,
+        summary: shareToggled
+          ? `Updated entity meta ${entityApiName} (shareAcrossRegions ${
+              shareAcrossRegions ? 'on' : 'off'
+            })`
+          : `Updated entity meta ${entityApiName}`,
         before,
         after: after as Record<string, unknown>,
       })
@@ -2260,8 +2277,12 @@ export const resolvers = {
           ? null
           : String(args.regionId).trim() || null
 
+      const allowedRegionIds = allowAllRegions
+        ? undefined
+        : await listAvailableRegionIdsForMe(me)
       const updated = await updateMyRegion(userId, regionId, {
         allowAllRegions,
+        allowedRegionIds,
       })
       await recordConfigAudit(me, {
         action: 'UPDATE',

@@ -453,6 +453,10 @@ export async function updateAppUser(
   if (Boolean(existing[0].is_active) && !nextActive) {
     await revokeAllRefreshTokensForUser(userId)
     await invalidateAccessTokensForUser(userId)
+    const { revokeAllMcpCredentialsForUser } = await import(
+      '../mcp/credentials.js'
+    )
+    await revokeAllMcpCredentialsForUser(userId)
   }
 
   const users = await listAppUsersAdmin({ includeInactive: true })
@@ -465,11 +469,17 @@ export async function updateAppUser(
  * Self-service home region update for the signed-in user profile.
  * - Concrete regionId → sets region_id and clears access_all_regions.
  * - null regionId → All regions; only when allowAllRegions (already had grant or admin).
+ * - Concrete region must be in allowedRegionIds unless allowAllRegions
+ *   (admin or existing access_all_regions). Prevents cross-region self-move.
  */
 export async function updateMyRegion(
   userId: string,
   regionId: string | null,
-  options: { allowAllRegions: boolean },
+  options: {
+    allowAllRegions: boolean
+    /** Regions the caller may pick when not allowAllRegions (from listAvailableRegionIdsForMe). */
+    allowedRegionIds?: string[]
+  },
 ): Promise<AppUserAdmin> {
   const id = String(userId || '').trim()
   if (!id) throw new Error('User id is required')
@@ -505,6 +515,14 @@ export async function updateMyRegion(
     const activeIds = await listActiveRegionIds()
     if (!activeIds.includes(requested)) {
       throw new Error(`Region is not active: ${requested}`)
+    }
+    if (!options.allowAllRegions) {
+      const allowed = (options.allowedRegionIds ?? [])
+        .map((value) => String(value || '').trim())
+        .filter(Boolean)
+      if (!allowed.includes(requested)) {
+        throw new Error(`Region is not available: ${requested}`)
+      }
     }
     nextRegionId = requested
   }

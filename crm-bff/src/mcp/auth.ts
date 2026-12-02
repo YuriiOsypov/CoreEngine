@@ -24,10 +24,12 @@ export async function resolveMcpUser(
   ctx: AuthContext,
   scope: McpToolScope,
 ): Promise<MeUser> {
+  // MCP tools re-auth the same Bearer — only place that may accept ce_mcp_.
+  const mcpAuth = { allowMcpCredential: true as const }
   if (scope === 'admin') {
-    return requireAdminAccess(ctx)
+    return requireAdminAccess(ctx, mcpAuth)
   }
-  return requireAuthenticatedUser(ctx)
+  return requireAuthenticatedUser(ctx, mcpAuth)
 }
 
 export async function assertToolAccess(

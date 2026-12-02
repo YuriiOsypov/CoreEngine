@@ -51,6 +51,8 @@ export function sealFlowSecret(plaintext: string | null | undefined): string {
 /**
  * Decrypt a sealed secret. Legacy plaintext (no `flowv1:` prefix) is returned
  * as-is so rows written before encryption still work until the next save.
+ * Corrupt / wrong-key `flowv1:` seals **throw** (fail closed — never send
+ * unauthenticated outbound HTTP after a decrypt miss).
  */
 export function openFlowSecret(sealed: string | null | undefined): string {
   const value = String(sealed ?? '')
@@ -59,8 +61,7 @@ export function openFlowSecret(sealed: string | null | undefined): string {
   try {
     const raw = Buffer.from(value.slice(FLOW_SECRET_PREFIX.length), 'base64url')
     if (raw.length < 12 + 16 + 1) {
-      console.warn('[flowSecretCrypto] sealed flow secret too short; treating as empty')
-      return ''
+      throw new Error('Failed to open sealed flow secret (truncated seal)')
     }
     const iv = raw.subarray(0, 12)
     const tag = raw.subarray(12, 28)
@@ -70,11 +71,17 @@ export function openFlowSecret(sealed: string | null | undefined): string {
     decipher.setAuthTag(tag)
     return Buffer.concat([decipher.update(enc), decipher.final()]).toString('utf8')
   } catch (error) {
-    console.warn(
-      '[flowSecretCrypto] failed to open sealed flow secret (key rotated or corrupt); treating as empty',
-      error instanceof Error ? error.message : error,
+    if (
+      error instanceof Error &&
+      error.message.startsWith('Failed to open sealed flow secret')
+    ) {
+      throw error
+    }
+    throw new Error(
+      `Failed to open sealed flow secret (key rotated or corrupt): ${
+        error instanceof Error ? error.message : String(error)
+      }`,
     )
-    return ''
   }
 }
 

@@ -25,6 +25,11 @@ export type AuthGuardOptions = {
    * (`rolePreviewActorId` exposes the effective RLS actor separately).
    */
   applyRolePreview?: boolean
+  /**
+   * Accept opaque `ce_mcp_…` credentials. Default false — GraphQL/REST/Setup
+   * must not treat MCP tokens as session Bearers. Only `/api/v1/mcp` + tools.
+   */
+  allowMcpCredential?: boolean
 }
 
 function assertNoPendingPasswordChange(
@@ -44,7 +49,10 @@ export async function requireAuthenticatedUser(
   if (!ctx?.authorization) {
     throw new Error('Authentication required')
   }
-  const me = await fetchMe({ authorization: ctx.authorization })
+  const me = await fetchMe({
+    authorization: ctx.authorization,
+    allowMcpCredential: options?.allowMcpCredential === true,
+  })
   if (!me?.id) {
     throw new Error('Authentication required')
   }
@@ -65,7 +73,10 @@ export async function requireAdminAccess(
     throw new Error('Admin access required')
   }
   // Never apply role preview here — Setup must keep real admin privileges.
-  const me = await fetchMe({ authorization: ctx.authorization })
+  const me = await fetchMe({
+    authorization: ctx.authorization,
+    allowMcpCredential: options?.allowMcpCredential === true,
+  })
   if (!(me.adminAccess || me.roleAdminAccess)) {
     throw new Error('Admin access required')
   }

@@ -538,7 +538,10 @@ export const typeDefs = /* GraphQL */ `
     appTeamsAdmin: [AppTeamAdmin!]!
     """Admin list of app_regions."""
     appRegionsAdmin: [AppRegionAdmin!]!
-    """Regions the caller may select as session context (switcher)."""
+    """
+    Regions the caller may pick for home-region / create stamp.
+    Scoped users get listAvailableRegionIdsForMe; admin / all-regions get every active region.
+    """
     availableRegions: [AppRegionAdmin!]!
     """Permission matrix rows for a role (app_roles.id or backend_role_id)."""
     rolePermissions(roleId: ID!): [RolePermission!]!
@@ -1032,6 +1035,8 @@ export const typeDefs = /* GraphQL */ `
     """
     Update the signed-in user's home region (profile). Pass null for All regions
     when the caller may hold access_all_regions (admin or existing grant).
+    Concrete regionId must be in availableRegions for the caller (or admin /
+    all-regions); picking a concrete region clears access_all_regions.
     """
     updateMyRegion(regionId: ID): CurrentUser!
     setAppUserPassword(id: ID!, password: String!): Boolean!

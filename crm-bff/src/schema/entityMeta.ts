@@ -267,17 +267,22 @@ export async function updateEntityMeta(
       input.rowLevelFilterByUserRegion,
     )
   }
-  if (input.shareAcrossRegions !== undefined) {
-    configPatch.shareAcrossRegions = parseShareAcrossRegions(
-      input.shareAcrossRegions,
-    )
+  const nextShareAcrossRegions =
+    input.shareAcrossRegions !== undefined
+      ? parseShareAcrossRegions(input.shareAcrossRegions)
+      : undefined
+  if (nextShareAcrossRegions !== undefined) {
+    configPatch.shareAcrossRegions = nextShareAcrossRegions
   }
   if (input.internal !== undefined && input.internal !== null) {
     configPatch.internal = Boolean(input.internal)
   }
 
   const hasConfigPatch = Object.keys(configPatch).length > 0
-  const shareChanged = input.shareAcrossRegions !== undefined
+  /** Only sync registry/DDL when the flag actually flips (Setup always sends it). */
+  const shareChanged =
+    nextShareAcrossRegions !== undefined &&
+    nextShareAcrossRegions !== current.shareAcrossRegions
 
   await query(
     `UPDATE public.entities
@@ -316,14 +321,14 @@ export async function updateEntityMeta(
     clearRowLevelSecurityCache()
   }
 
-  if (shareChanged) {
+  if (shareChanged && nextShareAcrossRegions !== undefined) {
     // Dynamic import avoids entityMeta ↔ entityRegistry cycle at module load.
     const { syncEntityRegionFieldForShareFlag } = await import(
       './entityRegistry.js'
     )
     await syncEntityRegionFieldForShareFlag(
       entityApiName,
-      parseShareAcrossRegions(input.shareAcrossRegions),
+      nextShareAcrossRegions,
     )
   }
 
