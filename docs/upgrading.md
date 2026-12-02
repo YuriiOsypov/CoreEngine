@@ -135,6 +135,10 @@ Without that backfill, scoped users would see **no** legacy rows (filter is `reg
 
 Apply clinic pack (or create a Location object) before expecting the Region → Location lookup to resolve. Profile edits stay on `/object/regions/:id`; create/delete remain Setup → Regions.
 
+### Appointment no-overlap (`202612020002`)
+
+Adds `btree_gist` + partial GiST `EXCLUDE` on `crm_schema.appointment` (`practitioner_id` + `tstzrange(starts_at, ends_at)`) for non-deleted, non-canceled rows. Skips when the clinic appointment table is missing. **Fails migrate** if overlapping live appointments already exist — dedupe those rows, then re-run `registry:migrate`. Covers booking API and Setup UI creates.
+
 ### Region-first indexes (`202612020001`)
 
 Scoped reads always filter `region_id = …`, so on every region-scoped `crm_schema` table the migrate (and Schema sync for new objects) builds:

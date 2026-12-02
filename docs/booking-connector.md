@@ -50,9 +50,11 @@ Create matches an existing patient by **case-insensitive email**, then phone, el
 |-------|----------|
 | **Trust boundary** | Opaque static `BOOKING_API_KEY` (env). No per-call audit table beyond BFF warn logs on 401; rotate by changing env + restart. Failed attempts are IP rate-limited. |
 | **Public exposure** | Not safe as a raw public internet API: patient match returns `patientId` (existence oracle); no OTP / captcha on create. Put ScheduleEngine (or equivalent) in front with verified contact. |
-| **Double-book** | Conflict check + create are serialized with a **per-practitioner Postgres advisory lock** (409 if busy / overlap). There is **no** GiST / `EXCLUDE` constraint on appointment time ranges yet — multi-replica BFF still relies on that lock + unique idempotency key. |
+| **Double-book** | Booking API uses an **in-process** per-practitioner lock (no reserved pool client). DB constraint `appointment_practitioner_no_overlap` (GiST exclude on practitioner + time range; migrate `202612020002`) covers booking API, UI, and multi-replica. Overlap → 409. |
 | **Availability** | Range capped at **31 days**; schedule/busy queries capped at **1000** rows each (`truncated: true` when hit). Hub must page or narrow the window. |
-| **Region stamp** | All-regions service user **requires** `locationId`; BFF stamps `region_id` from Region→Location. Unmapped location → 400. Scoped service user uses identity region only. |
+| **Region stamp** | All-regions service user **requires** `locationId`; BFF stamps `region_id` from Region→Location. Patient email/phone match is filtered to that region. Scoped users: `locationId` must map to their home region (or be unmapped). |
+| **Idempotency** | Same key + same slot payload replays ids; same key + different payload → 409. |
 | **Slot validation** | Create rejects past starts, duration mismatch vs `service.duration_minutes`, practitioners who do not offer the service, and times outside an open `crm_schedule` intake window. |
 | **Draft holds** | CoreEngine stores **confirmed** appointments only; capacity hold until email confirm lives in the hub. |
 | **Clinic pack** | Catalog objects (`location`, `service`, …) come from the clinic domain pack; Region **Location** M2O needs that pack applied. |
+| **Pool** | BFF `PG_POOL_MAX` default **20** (was pg default 10) for concurrent booking headroom. |

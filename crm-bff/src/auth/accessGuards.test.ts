@@ -46,6 +46,48 @@ describe('requireAuthenticatedUser', () => {
     ).rejects.toThrow('Authentication required')
   })
 
+  it('does not pass allowMcpCredential by default (ce_mcp_ refused outside MCP)', async () => {
+    fetchMe.mockResolvedValue({
+      id: null,
+      adminAccess: false,
+      roleId: null,
+      roleAdminAccess: false,
+      canAuthorReports: false,
+      mustChangePassword: false,
+    })
+    await expect(
+      requireAuthenticatedUser({
+        authorization: 'Bearer ce_mcp_should_not_auth_graphql',
+      }),
+    ).rejects.toThrow('Authentication required')
+    expect(fetchMe).toHaveBeenCalledWith({
+      authorization: 'Bearer ce_mcp_should_not_auth_graphql',
+      allowMcpCredential: false,
+    })
+  })
+
+  it('passes allowMcpCredential when MCP HTTP/tools opt in', async () => {
+    fetchMe.mockResolvedValue({
+      id: 'u1',
+      adminAccess: false,
+      roleId: 'r1',
+      roleAdminAccess: false,
+      canAuthorReports: false,
+      mustChangePassword: false,
+      mcpCredentialId: 'cred-1',
+      mcpScopes: ['read'],
+    })
+    const me = await requireAuthenticatedUser(
+      { authorization: 'Bearer ce_mcp_ok' },
+      { allowMcpCredential: true },
+    )
+    expect(me.id).toBe('u1')
+    expect(fetchMe).toHaveBeenCalledWith({
+      authorization: 'Bearer ce_mcp_ok',
+      allowMcpCredential: true,
+    })
+  })
+
   it('blocks API use while must_change_password is set', async () => {
     fetchMe.mockResolvedValue({
       id: 'u1',

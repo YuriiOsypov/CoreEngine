@@ -34,7 +34,17 @@ const connectionString =
   process.env.DATABASE_URL ||
   `postgresql://${encodeURIComponent(user)}:${encodeURIComponent(password)}@${host}:${port}/${database}`
 
-export const pool = new pg.Pool({ connectionString })
+/** Default 20 — headroom for advisory locks / concurrent booking vs pg default 10. */
+const poolMaxRaw = Number(process.env.PG_POOL_MAX || 20)
+const poolMax =
+  Number.isFinite(poolMaxRaw) && poolMaxRaw >= 2
+    ? Math.min(100, Math.floor(poolMaxRaw))
+    : 20
+
+export const pool = new pg.Pool({
+  connectionString,
+  max: poolMax,
+})
 
 // One-line boot hint so a wrong DB is obvious in the terminal.
 void pool
