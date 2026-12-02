@@ -1,30 +1,51 @@
 import { graphqlRequest } from './client'
 import { featureFlags, refuseLegacyFallback } from './featureFlags'
 
-export interface AppRegionAdminDto {
+/** Collection id of the PLATFORM regions entity (record page: `/object/regions/:id`). */
+export const REGIONS_COLLECTION = 'regions'
+
+export interface AppRegionProfileDto {
+  address: Record<string, string> | null
+  /** `files` id of the logo image. */
+  logo: string | null
+  phone: string | null
+  email: string | null
+  note: string | null
+}
+
+export interface AppRegionAdminDto extends AppRegionProfileDto {
   id: string
   name: string
   isActive: boolean
   userCount: number
 }
 
-export interface CreateAppRegionInput {
+export interface CreateAppRegionInput extends Partial<AppRegionProfileDto> {
   name: string
   isActive?: boolean | null
 }
 
-export interface UpdateAppRegionInput {
+export interface UpdateAppRegionInput extends Partial<AppRegionProfileDto> {
   name?: string | null
   isActive?: boolean | null
 }
 
+const APP_REGION_FIELDS = /* GraphQL */ `
+  id
+  name
+  isActive
+  userCount
+  address
+  logo
+  phone
+  email
+  note
+`
+
 const APP_REGIONS_ADMIN_QUERY = /* GraphQL */ `
   query AppRegionsAdmin {
     appRegionsAdmin {
-      id
-      name
-      isActive
-      userCount
+      ${APP_REGION_FIELDS}
     }
   }
 `
@@ -32,10 +53,7 @@ const APP_REGIONS_ADMIN_QUERY = /* GraphQL */ `
 const CREATE_APP_REGION = /* GraphQL */ `
   mutation CreateAppRegion($input: CreateAppRegionInput!) {
     createAppRegion(input: $input) {
-      id
-      name
-      isActive
-      userCount
+      ${APP_REGION_FIELDS}
     }
   }
 `
@@ -43,10 +61,7 @@ const CREATE_APP_REGION = /* GraphQL */ `
 const UPDATE_APP_REGION = /* GraphQL */ `
   mutation UpdateAppRegion($id: ID!, $input: UpdateAppRegionInput!) {
     updateAppRegion(id: $id, input: $input) {
-      id
-      name
-      isActive
-      userCount
+      ${APP_REGION_FIELDS}
     }
   }
 `

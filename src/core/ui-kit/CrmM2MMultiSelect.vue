@@ -8,6 +8,7 @@ export default {
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import {
+  fetchCollectionDisplayTemplate,
   searchRelatedCollectionOptions,
 } from '@/modules/entities/services/collectionSchema'
 import { useTranslation } from '@/core/translation'
@@ -30,13 +31,44 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useTranslation()
-const suggestions = ref<M2MSelectOption[]>([])
+const options = ref<M2MSelectOption[]>([])
 const selected = ref<M2MSelectOption[]>([])
+const resolvedTemplate = ref<string | undefined>()
+const loading = ref(false)
+let searchSeq = 0
 
 const placeholderText = computed(
   () =>
     props.placeholder ||
     t('m2mMultiSelect.placeholder', 'Search and select…'),
+)
+
+const activeTemplate = computed(
+  () => props.template?.trim() || resolvedTemplate.value,
+)
+
+/** MultiSelect stores scalar ids when option-value is set. */
+const selectedIds = computed(() => selected.value.map((opt) => opt.value))
+
+watch(
+  () => props.collection,
+  (collection) => {
+    resolvedTemplate.value = undefined
+    options.value = []
+    if (!collection || props.template?.trim()) return
+    void fetchCollectionDisplayTemplate(collection)
+      .then((template) => {
+        if (props.collection === collection) {
+          resolvedTemplate.value = template
+        }
+      })
+      .catch(() => {
+        if (props.collection === collection) {
+          resolvedTemplate.value = undefined
+        }
+      })
+  },
+  { immediate: true },
 )
 
 watch(
@@ -46,61 +78,97 @@ watch(
       props.modelValue,
       props.junctionField ?? null,
     )
+    mergeSelectedIntoOptions()
   },
   { immediate: true, deep: true },
 )
 
-async function searchOptions(event: { query?: string }): Promise<void> {
+function mergeSelectedIntoOptions(): void {
+  if (!selected.value.length) return
+  const byId = new Map(
+    options.value.map((opt) => [String(opt.value), opt] as const),
+  )
+  for (const opt of selected.value) {
+    byId.set(String(opt.value), opt)
+  }
+  options.value = [...byId.values()]
+}
+
+async function loadOptions(query = ''): Promise<void> {
   if (!props.collection) {
-    suggestions.value = []
+    options.value = [...selected.value]
     return
   }
+  const seq = ++searchSeq
+  loading.value = true
   try {
     const excludeIds = selected.value.map((opt) => opt.value)
-    suggestions.value = await searchRelatedCollectionOptions(
+    const found = await searchRelatedCollectionOptions(
       props.collection,
-      event.query ?? '',
-      props.template,
+      query,
+      activeTemplate.value,
       excludeIds,
     )
+    if (seq !== searchSeq) return
+    const byId = new Map(
+      selected.value.map((opt) => [String(opt.value), opt] as const),
+    )
+    for (const opt of found) {
+      byId.set(String(opt.value), opt)
+    }
+    options.value = [...byId.values()]
   } catch (error) {
+    if (seq !== searchSeq) return
     console.warn('[CrmM2MMultiSelect] Failed to search options', error)
-    suggestions.value = []
+    options.value = [...selected.value]
+  } finally {
+    if (seq === searchSeq) loading.value = false
   }
 }
 
-function handleDropdownClick(): void {
-  void searchOptions({ query: '' })
+function handleShow(): void {
+  void loadOptions('')
 }
 
-function updateSelected(value: M2MSelectOption[] | null): void {
-  const next = Array.isArray(value) ? value : []
+function handleFilter(event: { value?: string }): void {
+  void loadOptions(event.value ?? '')
+}
+
+function updateSelected(value: Array<string | number> | null): void {
+  const ids = Array.isArray(value) ? value : []
+  const byId = new Map(
+    [...options.value, ...selected.value].map(
+      (opt) => [String(opt.value), opt] as const,
+    ),
+  )
+  const next: M2MSelectOption[] = ids.map((id) => {
+    const existing = byId.get(String(id))
+    return existing ?? { label: String(id), value: id }
+  })
   selected.value = next
   emit('update:modelValue', next)
 }
 </script>
 
 <template>
-  <AutoComplete
+  <MultiSelect
     class="w-full"
-    :model-value="selected"
-    :suggestions="suggestions"
+    :model-value="selectedIds"
+    :options="options"
+    :loading="loading"
     option-label="label"
+    option-value="value"
+    data-key="value"
+    display="chip"
+    filter
+    show-clear
+    append-to="body"
     :placeholder="placeholderText"
     :disabled="disabled"
-    multiple
-    append-to="body"
-    :complete-on-focus="true"
-    :force-selection="true"
-    :show-empty-message="true"
+    :empty-message="t('autoComplete.noResults', 'No results found')"
+    :empty-filter-message="t('autoComplete.noResults', 'No results found')"
+    @show="handleShow"
+    @filter="handleFilter"
     @update:model-value="updateSelected"
-    @complete="searchOptions"
-    @dropdown-click="handleDropdownClick"
-  >
-    <template #empty>
-      <span class="text-muted-color block p-2">
-        {{ t('autoComplete.noResults', 'No results found') }}
-      </span>
-    </template>
-  </AutoComplete>
+  />
 </template>

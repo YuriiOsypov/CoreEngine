@@ -187,3 +187,125 @@ describe('activityLogService owner reassignment', () => {
     expect(entries[0]!.summary).not.toBe('Record updated')
   })
 })
+
+describe('activityLogService M2M profile labels', () => {
+  beforeEach(() => {
+    readRecordActivitiesBridge.mockReset()
+    readRecordRevisionsBridge.mockReset()
+    getCachedCollectionFields.mockReset()
+    getCachedRelations.mockReset()
+    fetchRelatedCollectionOptionById.mockReset()
+    readUsersBridge.mockReset()
+    translateField.mockClear()
+    translateField.mockImplementation(
+      async (field: { field?: string; name?: string }) =>
+        field.field === 'profiles'
+          ? 'Profile'
+          : String(field.field ?? field.name ?? ''),
+    )
+
+    getCachedCollectionFields.mockResolvedValue([
+      {
+        field: 'profiles',
+        name: 'Profile',
+        type: 'alias',
+        meta: { special: ['m2m'], interface: 'list-m2m' },
+      },
+      {
+        field: 'name',
+        name: 'Name',
+        type: 'string',
+        meta: {},
+      },
+    ])
+    getCachedRelations.mockResolvedValue([
+      {
+        collection: 'practitioner',
+        field: 'profiles',
+        related_collection: 'profile',
+        meta: {
+          kind: 'M2M',
+          junction_field: 'profile_id',
+          many_collection: 'profile',
+          many_field: 'profile_id',
+          one_collection: 'practitioner',
+          one_field: 'profiles',
+        },
+      },
+    ])
+    fetchRelatedCollectionOptionById.mockImplementation(
+      async (_collection: string, id: string | number) => {
+        const labels: Record<string, string> = {
+          'prof-1': 'Gynecology',
+          'prof-2': 'Physiotherapy',
+          'prof-3': 'Therapy',
+        }
+        return { id: String(id), label: labels[String(id)] ?? String(id) }
+      },
+    )
+    readUsersBridge.mockResolvedValue([
+      { id: 'actor-1', first_name: 'Platform', last_name: 'Admin' },
+    ])
+  })
+
+  it('shows Profile M2M names instead of junction JSON in preview and detail', async () => {
+    readRecordRevisionsBridge.mockResolvedValue([
+      {
+        id: 1,
+        data: {
+          id: 'prac-1',
+          name: 'Doctor First',
+          profiles: [
+            { id: 'j1', profile_id: 'prof-1' },
+            { id: 'j2', profile_id: 'prof-2' },
+          ],
+        },
+        parent: null,
+      },
+      {
+        id: 2,
+        data: {
+          id: 'prac-1',
+          name: 'Doctor First',
+          profiles: [
+            { id: 'j1', profile_id: 'prof-1' },
+            { id: 'j2', profile_id: 'prof-2' },
+            { id: 'j3', profile_id: 'prof-3' },
+          ],
+        },
+        parent: 1,
+      },
+    ])
+    readRecordActivitiesBridge.mockResolvedValue({
+      nodes: [
+        {
+          id: 20,
+          action: 'update',
+          timestamp: '2026-12-01T11:49:00.000Z',
+          user: { id: 'actor-1' },
+          comment: null,
+          revisions: [{ id: 2 }],
+        },
+      ],
+      totalCount: 1,
+    })
+
+    const entries = await fetchRecordActivityLog({
+      collection: 'practitioner',
+      recordId: 'prac-1',
+      settings: { showDeltas: true, maxItems: 20, actions: ['update'] },
+    })
+
+    expect(entries).toHaveLength(1)
+    const profileDelta = entries[0]!.deltas.find((d) => d.field === 'profiles')
+    expect(profileDelta).toBeTruthy()
+    expect(profileDelta!.label).toBe('Profile')
+    expect(profileDelta!.previousPreview).toBe('Gynecology, Physiotherapy')
+    expect(profileDelta!.valuePreview).toContain('Therapy')
+    expect(profileDelta!.previousValue).toBe('Gynecology, Physiotherapy')
+    expect(profileDelta!.value).toBe('Gynecology, Physiotherapy, Therapy')
+    expect(profileDelta!.value).not.toContain('{')
+    expect(entries[0]!.summary).toContain('Profile:')
+    expect(entries[0]!.summary).not.toMatch(/items/)
+  })
+})

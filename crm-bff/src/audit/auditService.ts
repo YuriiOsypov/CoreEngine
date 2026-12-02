@@ -81,7 +81,16 @@ function normalizeAuditValue(value: unknown): unknown {
   if (typeof value === 'number' || typeof value === 'boolean') return value
 
   if (Array.isArray(value)) {
-    return value.map((item) => normalizeAuditValue(item))
+    // Sort so O2M/M2M junction order differences do not create false deltas.
+    return value
+      .map((item) => normalizeAuditValue(item))
+      .sort((left, right) => {
+        try {
+          return JSON.stringify(left).localeCompare(JSON.stringify(right))
+        } catch {
+          return 0
+        }
+      })
   }
 
   if (typeof value === 'object') {

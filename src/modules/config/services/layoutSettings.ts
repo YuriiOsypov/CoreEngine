@@ -1092,7 +1092,8 @@ function normalizeLayoutField(
     ...field,
     component,
     relatedCollection:
-      component === 'AutoComplete' && relatedCollection
+      (component === 'AutoComplete' || component === 'M2MMultiSelect') &&
+      relatedCollection
         ? relatedCollection
         : undefined,
   }

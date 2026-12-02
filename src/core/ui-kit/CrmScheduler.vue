@@ -20,6 +20,7 @@ import {
   fetchChoiceLabelMap,
   getCachedFields,
   getCachedRelations,
+  resolveRelatedDisplayTemplate,
 } from '@/modules/entities/services/collectionSchema'
 import {
   archiveObjectRecord,
@@ -58,7 +59,10 @@ import {
   scalarId,
   shouldUseTemplateForRelatedLabel,
 } from '@/modules/entities/utils/recordDisplay'
-import { compactRelatedListHref } from '@/core/compactRecordRoutes'
+import {
+  compactRelatedListHref,
+  recordDetailHref,
+} from '@/core/compactRecordRoutes'
 import { normalizeSpecial } from '@/modules/entities/utils/fieldMapper'
 import { useNarrowViewport } from '@/core/useNarrowViewport'
 
@@ -525,11 +529,13 @@ const filteredRecords = computed(() => {
     return true
   })
 })
-const useResourceCalendarView = computed(
-  () =>
-    normalizedSettings.value?.viewMode === 'resourceCalendar' &&
-    (rangeView.value === 'day' || rangeView.value === 'week'),
-)
+const useResourceCalendarView = computed(() => {
+  // Day/Week always use Calendar: rows = time, columns = resources.
+  // Month keeps Timeline Scheduler (resource rows × day columns), including
+  // layouts still saved as timelineScheduler.
+  if (rangeView.value !== 'day' && rangeView.value !== 'week') return false
+  return Boolean(normalizedSettings.value)
+})
 const isWeekResourceCalendar = computed(
   () => useResourceCalendarView.value && rangeView.value === 'week',
 )
@@ -761,56 +767,75 @@ const calendarConfig = computed<DayPilot.CalendarConfig>(() => ({
     control: args.control,
   }),
 }))
-const schedulerConfig = computed<DayPilot.SchedulerConfig>(() => ({
-  resources: schedulerResourceItems.value,
-  events: events.value,
-  startDate: rangeStart.value,
-  days: rangeDays.value,
-  scale: schedulerScale.value,
-  locale: dayPilotLocale.value,
-  weekStarts: i18n.language.value === 'uk-UA' ? 1 : 'Auto',
-  timeFormat: dayPilotTimeFormat.value,
-  cellDuration: schedulerCellDuration.value,
-  cellWidth: schedulerCellWidth.value,
-  rowHeaderWidth: schedulerRowHeaderWidth.value,
-  eventHeight: isNarrow.value ? 28 : undefined,
-  treeEnabled: false,
-  timeHeaders: schedulerTimeHeaders(),
-  width: `${schedulerTimelineWidth.value}px`,
-  eventMoveHandling:
-    isTemplateExpansionMode.value || !canUpdateEvents.value ? 'Disabled' : 'Update',
-  eventResizeHandling:
-    isTemplateExpansionMode.value || !canUpdateEvents.value ? 'Disabled' : 'Update',
-  eventClickHandling: 'Enabled',
-  timeRangeSelectedHandling: canCreateEvents.value ? 'Enabled' : 'Disabled',
-  showToolTip: false,
-  heightSpec: 'Max',
-  height: 500,
-  bubble: eventBubble,
-  onBeforeCellRender: (args) => applyAvailabilityCellDimming(args),
-  onEventClick: (args) => handleEventClick(args),
-  onEventMove: (args) => {
-    if (!isEventChangeAllowed(args, true)) {
-      notifyAvailabilityBlocked()
-      args.preventDefault()
-    }
-  },
-  onEventMoved: (args) => {
-    applyLocalEventChange(args, true)
-    void persistEventMove(args)
-  },
-  onEventResize: (args) => {
-    if (!isEventChangeAllowed(args, false)) {
-      notifyAvailabilityBlocked()
-      args.preventDefault()
-    }
-  },
-  onEventResized: (args) => {
-    applyLocalEventChange(args, false)
-    void persistEventResize(args)
-  },
-  onTimeRangeSelected: (args) => void createEventFromRange(args),
-}))
+const schedulerConfig = computed<DayPilot.SchedulerConfig>(() => {
+  // DayPilot Lite assigns config with raw `s[n] = e[n]`, so `undefined` overwrites
+  // defaults (e.g. eventHeight 35 → undefined → row height NaN → 0px blank grid).
+  // DayPilot Lite's published SchedulerConfig omits some runtime options
+  // (treeEnabled, bubble) that the JS control still honors.
+  type SchedulerConfigRuntime = DayPilot.SchedulerConfig & {
+    treeEnabled?: boolean
+    bubble?: unknown
+  }
+  const config: SchedulerConfigRuntime = {
+    resources: schedulerResourceItems.value,
+    events: events.value,
+    startDate: rangeStart.value,
+    days: rangeDays.value,
+    scale: schedulerScale.value,
+    locale: dayPilotLocale.value,
+    weekStarts: i18n.language.value === 'uk-UA' ? 1 : 'Auto',
+    timeFormat: dayPilotTimeFormat.value,
+    cellWidth: schedulerCellWidth.value,
+    rowHeaderWidth: schedulerRowHeaderWidth.value,
+    treeEnabled: false,
+    timeHeaders: schedulerTimeHeaders(),
+    width: `${schedulerTimelineWidth.value}px`,
+    eventMoveHandling:
+      isTemplateExpansionMode.value || !canUpdateEvents.value ? 'Disabled' : 'Update',
+    eventResizeHandling:
+      isTemplateExpansionMode.value || !canUpdateEvents.value ? 'Disabled' : 'Update',
+    eventClickHandling: 'Enabled',
+    timeRangeSelectedHandling: canCreateEvents.value ? 'Enabled' : 'Disabled',
+    showToolTip: false,
+    heightSpec: 'Max',
+    height: 500,
+    onBeforeCellRender: (args) => applyAvailabilityCellDimming(args),
+    onEventClick: (args) => handleEventClick(args),
+    onEventMove: (args) => {
+      if (!isEventChangeAllowed(args, true)) {
+        notifyAvailabilityBlocked()
+        args.preventDefault()
+      }
+    },
+    onEventMoved: (args) => {
+      applyLocalEventChange(args, true)
+      void persistEventMove(args)
+    },
+    onEventResize: (args) => {
+      if (!isEventChangeAllowed(args, false)) {
+        notifyAvailabilityBlocked()
+        args.preventDefault()
+      }
+    },
+    onEventResized: (args) => {
+      applyLocalEventChange(args, false)
+      void persistEventResize(args)
+    },
+    onTimeRangeSelected: (args) => void createEventFromRange(args),
+  }
+
+  if (schedulerCellDuration.value != null) {
+    config.cellDuration = schedulerCellDuration.value
+  }
+  if (isNarrow.value) {
+    config.eventHeight = 28
+  }
+  if (eventBubble) {
+    config.bubble = eventBubble
+  }
+
+  return config
+})
 
 watch(
   normalizedSettings,
@@ -1166,11 +1191,14 @@ async function schedulerLocationRequest(
     const relatedFields = allFields.filter(
       (field) => field.collection === relatedCollection,
     )
-    const template =
+    const fieldTemplate =
       typeof locationField?.meta?.options?.template === 'string' &&
       locationField.meta.options.template.trim()
         ? locationField.meta.options.template
         : undefined
+    const template = relatedCollection
+      ? await resolveRelatedDisplayTemplate(relatedCollection, fieldTemplate)
+      : fieldTemplate
     const templateFields = template ? extractTemplateFields(template) : []
     const useTemplate = shouldUseTemplateForRelatedLabel(template, templateFields)
     const displayField = relatedRecordDisplayField(relatedFields)
@@ -2672,12 +2700,29 @@ function compactTooltipHtml(state: CompactTooltipRuntimeState): string {
 
   const fields = state.runtime.fields.length
     ? `<dl class="crm-scheduler-bubble__fields">${state.runtime.fields
-        .map((field) => `
+        .map((field) => {
+          const canLink =
+            Boolean(field.relatedCollection) &&
+            field.relatedId !== null &&
+            field.relatedId !== undefined &&
+            field.relatedId !== ''
+          const valueHtml = canLink
+            ? `<a
+              class="crm-scheduler-bubble__field-link"
+              href="${escapeHtml(recordDetailHref(
+                field.relatedCollection!,
+                field.relatedId!,
+              ))}"
+              target="_blank"
+              rel="noopener noreferrer"
+            >${escapeHtml(field.value)}</a>`
+            : escapeHtml(field.value)
+          return `
           <div class="crm-scheduler-bubble__field">
             <dt>${escapeHtml(field.label)}</dt>
-            <dd>${escapeHtml(field.value)}</dd>
-          </div>
-        `)
+            <dd>${valueHtml}</dd>
+          </div>`
+        })
         .join('')}</dl>`
     : ''
   const counts = state.runtime.relatedCounts.length
@@ -2820,11 +2865,15 @@ async function schedulerEventRequest(
     const relatedFields = allFields.filter(
       (field) => field.collection === relatedCollection,
     )
-    const template =
+    const fieldTemplate =
       typeof titleField?.meta?.options?.template === 'string' &&
       titleField.meta.options.template.trim()
         ? titleField.meta.options.template
         : undefined
+    // Entity Display Template is authoritative (same as lists / compact hint).
+    const template = relatedCollection
+      ? await resolveRelatedDisplayTemplate(relatedCollection, fieldTemplate)
+      : fieldTemplate
     const templateFields = template ? extractTemplateFields(template) : []
     const useTemplate = shouldUseTemplateForRelatedLabel(template, templateFields)
     const displayField = relatedRecordDisplayField(relatedFields)

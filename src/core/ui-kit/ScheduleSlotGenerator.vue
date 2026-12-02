@@ -136,17 +136,29 @@ async function run(): Promise<void> {
         {{ error }}
       </Message>
 
-      <Message v-else-if="result" severity="success" :closable="false">
+      <Message
+        v-else-if="result"
+        :severity="
+          result.created === 0 && result.skipped === 0 ? 'warn' : 'success'
+        "
+        :closable="false"
+      >
         {{
-          t(
-            'schedule.generateResult',
-            'Created {created} slot(s), skipped {skipped} existing, from {templates} template(s).',
-            {
-              created: result.created,
-              skipped: result.skipped,
-              templates: result.templatesProcessed,
-            },
-          )
+          result.created === 0 && result.skipped === 0
+            ? t(
+                'schedule.generateEmpty',
+                'No slots created from {templates} published template(s). Save a recurrence rule on each template, and make sure Valid from overlaps the selected period.',
+                { templates: result.templatesProcessed },
+              )
+            : t(
+                'schedule.generateResult',
+                'Created {created} slot(s), skipped {skipped} existing, from {templates} template(s).',
+                {
+                  created: result.created,
+                  skipped: result.skipped,
+                  templates: result.templatesProcessed,
+                },
+              )
         }}
       </Message>
     </div>

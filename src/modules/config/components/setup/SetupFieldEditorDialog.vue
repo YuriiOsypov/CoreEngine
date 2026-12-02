@@ -2473,7 +2473,7 @@ function submit(): void {
           {{
             t(
               'setup.fields.m2mJunctionHint',
-              'Creates a junction object with Hide within the App and Internal enabled.',
+              'Creates a junction object with Internal enabled.',
             )
           }}
         </small>

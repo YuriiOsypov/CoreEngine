@@ -44,7 +44,6 @@ const form = reactive({
   note: '',
   icon: '',
   displayFields: [] as string[],
-  hidden: false,
   internal: false,
   accountability: 'all' as AccountabilityUi,
   defaultFieldSensitivity: 0,
@@ -60,6 +59,8 @@ const form = reactive({
   rowLevelReadAlsoIfSameTeam: false,
   /** Maps to backend_config.rowLevelFilterByUserRegion. */
   rowLevelFilterByUserRegion: false,
+  /** Maps to backend_config.shareAcrossRegions — omit system region_id. */
+  shareAcrossRegions: false,
 })
 
 const fieldOptions = ref<Array<{ label: string; value: string }>>([])
@@ -122,7 +123,6 @@ async function load(): Promise<void> {
     form.note = data.note ?? ''
     form.icon = data.icon ?? ''
     form.displayFields = tokensToTemplateFields(data.displayTemplate)
-    form.hidden = data.hidden
     form.internal = data.internal
     form.accountability = toAccountabilityUi(data.accountability)
     form.defaultFieldSensitivity = clampSensitivity(data.defaultFieldSensitivity)
@@ -131,6 +131,7 @@ async function load(): Promise<void> {
     form.rowLevelReadAlsoIfSameRole = Boolean(data.rowLevelReadAlsoIfSameRole)
     form.rowLevelReadAlsoIfSameTeam = Boolean(data.rowLevelReadAlsoIfSameTeam)
     form.rowLevelFilterByUserRegion = Boolean(data.rowLevelFilterByUserRegion)
+    form.shareAcrossRegions = Boolean(data.shareAcrossRegions)
     fieldOptions.value = data.fields
       .filter((f) => f.apiName !== 'id' && f.type.toUpperCase() !== 'ALIAS')
       .map((f) => ({
@@ -185,7 +186,6 @@ async function save(): Promise<void> {
       note: form.note.trim() || null,
       icon: form.icon.trim() || null,
       displayTemplate: templateFieldsToTokens(form.displayFields) || null,
-      hidden: form.hidden,
       internal: form.internal,
       accountability: fromAccountabilityUi(form.accountability),
       defaultFieldSensitivity: clampSensitivity(form.defaultFieldSensitivity),
@@ -205,6 +205,7 @@ async function save(): Promise<void> {
       rowLevelFilterByUserRegion: form.ownerRowSecurity
         ? form.rowLevelFilterByUserRegion
         : false,
+      shareAcrossRegions: form.shareAcrossRegions,
     })
     clearMetadataCache()
     toast.add({
@@ -367,27 +368,15 @@ onMounted(() => {
         </small>
       </div>
 
-      <div class="flex flex-wrap gap-x-6 gap-y-2">
-        <div class="flex items-center gap-2">
-          <Checkbox
-            v-model="form.hidden"
-            binary
-            input-id="entity-hidden"
-          />
-          <label for="entity-hidden">
-            {{ t('setup.entityParameters.hidden', 'Hide within the App') }}
-          </label>
-        </div>
-        <div class="flex items-center gap-2">
-          <Checkbox
-            v-model="form.internal"
-            binary
-            input-id="entity-internal"
-          />
-          <label for="entity-internal">
-            {{ t('setup.entityParameters.internal', 'Internal') }}
-          </label>
-        </div>
+      <div class="flex items-center gap-2">
+        <Checkbox
+          v-model="form.internal"
+          binary
+          input-id="entity-internal"
+        />
+        <label for="entity-internal">
+          {{ t('setup.entityParameters.internal', 'Internal') }}
+        </label>
       </div>
       <small class="text-muted-color -mt-1">
         {{
@@ -446,6 +435,35 @@ onMounted(() => {
           option-value="value"
           class="w-full"
         />
+      </div>
+
+      <div class="flex flex-col gap-1">
+        <div class="flex align-items-center justify-content-between gap-2">
+          <label class="inline-flex items-center gap-1 m-0">
+            {{
+              t(
+                'setup.entityParameters.shareAcrossRegions',
+                'Share between regions',
+              )
+            }}
+            <button
+              type="button"
+              class="setup-entity-parameters__hint"
+              v-tooltip.bottom="
+                hintTooltip(
+                  t(
+                    'setup.entityParameters.shareAcrossRegionsHint',
+                    'When on, this object has no Region field: rows are visible in every site (subject to object permissions and Owner row security). When off, system Region is stamped and filtered from each user’s home region. Turning on merges visibility of existing per-region rows; turning off restores Region without dropping the database column.',
+                  ),
+                )
+              "
+              :aria-label="t('common.moreInfo', 'More information')"
+            >
+              i
+            </button>
+          </label>
+          <ToggleSwitch v-model="form.shareAcrossRegions" />
+        </div>
       </div>
 
       <div class="flex flex-col gap-1">

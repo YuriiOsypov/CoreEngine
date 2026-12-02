@@ -1,5 +1,6 @@
 import { featureFlags } from '@/core/graphql/featureFlags'
 import { clearCurrentUserCache } from '@/core/currentUser'
+import { clearCurrentRegion } from '@/core/regionContext'
 import { clearEntityPermissionsCache } from '@/core/entityPermissions'
 import { clearRolePreviewOverride } from '@/core/rolePreview'
 
@@ -97,6 +98,7 @@ export function clearAuthSession(): void {
     stores.session.removeItem(MUST_CHANGE_PASSWORD_KEY)
   }
   clearRolePreviewOverride()
+  clearCurrentRegion()
   clearCurrentUserCache()
   clearEntityPermissionsCache()
 }
@@ -144,8 +146,9 @@ export function writeAuthSession(session: AuthSessionResponse): AuthSession {
     clearTokenKeys(stores.session)
   }
   writeMustChangePasswordFlag(session.must_change_password === true)
-  // New login must not inherit another user's "View as role" override.
+  // New login must not inherit another user's "View as role" / region override.
   clearRolePreviewOverride()
+  clearCurrentRegion()
   clearCurrentUserCache()
   clearEntityPermissionsCache()
   return next

@@ -35,6 +35,11 @@ import { translateCollection, translateField } from '@/core/translation'
 import { resolveRecordKey } from '@/core/utils/object'
 import { findRelationForField, normalizeSpecial } from '../utils/fieldMapper'
 import {
+  formatM2MDisplayValue,
+  isFieldM2M,
+  m2mJunctionFieldName,
+} from '../utils/m2mSchema'
+import {
   bestParentRelation,
   parentFkFromRelation,
 } from '../utils/parentRelation'
@@ -127,6 +132,7 @@ interface PreparedDataTableContext {
   columns: DataTableRuntimeColumn[]
   resolvedPaths: ResolvedDataTableFieldPath[]
   m2oMetadata: M2OMetadata
+  m2mJunctionByField: Map<string, string>
   choiceLabels: Map<string, Map<string, string>>
   requestFields: string[]
   dateFormats: Map<string, string>
@@ -171,6 +177,7 @@ export async function fetchDataTableRuntime(
     requestFields,
     dateFormats,
     m2oMetadata,
+    m2mJunctionByField,
     choiceLabels,
     resolvedPaths,
     formulas,
@@ -254,6 +261,7 @@ export async function fetchDataTableRuntime(
         choiceLabels,
         dateFormats,
         resolvedPaths,
+        m2mJunctionByField,
       )
     })
 
@@ -353,6 +361,17 @@ export function getM2OMetadata(
     const relation = findRelationForField(field, relations)
     const template = field.meta?.options?.template
     const special = normalizeSpecial(field.meta?.special)
+    // M2M / O2M / M2A also expose related_collection — do not treat them as M2O
+    // or list cells get wrapped as fake `{ __crmValueType: 'm2o', id: [] }` links.
+    if (
+      special.includes('m2m') ||
+      special.includes('o2m') ||
+      special.includes('m2a')
+    ) {
+      continue
+    }
+    const kind = String(relation?.meta?.kind ?? '').toUpperCase()
+    if (kind === 'M2M' || kind === 'O2M' || kind === 'M2A') continue
     const isM2O = special.includes('m2o') || Boolean(relation?.related_collection)
     const relatedCollection = relation?.related_collection?.trim()
 
@@ -368,6 +387,29 @@ export function getM2OMetadata(
   }
 
   return { templates, collections }
+}
+
+/** M2M alias fields on the list: junction FK name for expand + label render. */
+export function getM2MMetadata(
+  collection: string,
+  columnKeys: string[],
+  fields: FieldDefinition[],
+  relations: RelationDefinition[],
+): Map<string, string> {
+  const junctionByField = new Map<string, string>()
+
+  for (const fieldName of columnKeys) {
+    if (isNestedFieldPath(fieldName)) continue
+    const field = fields.find((entry) => keysEqual(entry.field, fieldName))
+    if (!field) continue
+    if (!isFieldM2M(collection, field.field, fields, relations)) continue
+    const junctionField = m2mJunctionFieldName(collection, field.field, relations)
+    if (!junctionField) continue
+    junctionByField.set(field.field, junctionField)
+    if (fieldName !== field.field) junctionByField.set(fieldName, junctionField)
+  }
+
+  return junctionByField
 }
 
 async function applyRelatedCollectionDisplayTemplates(
@@ -442,6 +484,7 @@ export function renderDataTableRowValues(
   choiceLabels: Map<string, Map<string, string>>,
   dateFormats: Map<string, string> = new Map(),
   resolvedPaths: ResolvedDataTableFieldPath[] = [],
+  m2mJunctionByField: Map<string, string> = new Map(),
 ): Record<string, unknown> {
   const rendered = { ...row }
 
@@ -457,11 +500,16 @@ export function renderDataTableRowValues(
   for (const [field, relatedCollection] of m2oCollections) {
     const rowKey = resolveRecordKey(row, field) ?? field
     const value = row[rowKey]
-    const record = value && typeof value === 'object'
+    const record = value && typeof value === 'object' && !Array.isArray(value)
       ? (value as Record<string, unknown>)
       : null
     const template = m2oTemplates.get(field) ?? m2oTemplates.get(rowKey)
-    const id = record?.id ?? value
+    const id = record?.id ?? (Array.isArray(value) ? null : value)
+    if (id === null || id === undefined || id === '') {
+      rendered[field] = null
+      if (rowKey !== field) rendered[rowKey] = null
+      continue
+    }
     const label = relatedRecordLabel(record, id, template)
     const cell = {
       __crmValueType: 'm2o' as const,
@@ -471,6 +519,13 @@ export function renderDataTableRowValues(
     }
     rendered[field] = cell
     if (rowKey !== field) rendered[rowKey] = cell
+  }
+
+  for (const [field, junctionField] of m2mJunctionByField) {
+    const rowKey = resolveRecordKey(row, field) ?? field
+    const label = formatM2MDisplayValue(row[rowKey], junctionField)
+    rendered[field] = label === '-' ? null : label
+    if (rowKey !== field) rendered[rowKey] = rendered[field]
   }
 
   for (const [path, labels] of choiceLabels) {
@@ -544,6 +599,18 @@ async function prepareDataTableContext(
     relatedFieldsByCollection,
   )
   const m2oMetadata = getM2OMetadata(options.collection, columnKeys, fields, relations)
+  const m2mJunctionByField = getM2MMetadata(
+    options.collection,
+    columnKeys,
+    fields,
+    relations,
+  )
+  // M2M columns keep relatedCollection off the grid so cells are not linked as M2O.
+  for (const column of columns) {
+    if (m2mJunctionByField.has(column.field)) {
+      delete column.relatedCollection
+    }
+  }
   await applyRelatedCollectionDisplayTemplates(m2oMetadata, columns)
   const choiceLabels = await getChoiceLabels(resolvedPaths)
   const extraFields = ['id', ...(parentRelation ? [parentRelation.field] : [])]
@@ -576,6 +643,7 @@ async function prepareDataTableContext(
       extraFields: [...extraFields, ...collectFormulaRequestPaths(formulas)],
       allFields: allFields ?? undefined,
       mutateTemplates: Boolean(options.parentCollection),
+      m2mJunctionByField,
     },
   )
 
@@ -599,6 +667,7 @@ async function prepareDataTableContext(
     columns,
     resolvedPaths,
     m2oMetadata,
+    m2mJunctionByField,
     choiceLabels,
     requestFields,
     dateFormats,
@@ -735,15 +804,23 @@ function buildDataTableRequestFields(
     extraFields?: string[]
     allFields?: FieldDefinition[]
     mutateTemplates?: boolean
+    m2mJunctionByField?: Map<string, string>
   } = {},
 ): string[] {
   const requestFields = new Set<string>(options.extraFields ?? [])
+  const m2mJunctionByField = options.m2mJunctionByField ?? new Map<string, string>()
 
   for (const resolved of resolvedPaths) {
     if (isNestedFieldPath(resolved.path)) {
       for (const field of resolved.requestFields) {
         requestFields.add(field)
       }
+      continue
+    }
+
+    const junctionField = m2mJunctionByField.get(resolved.path)
+    if (junctionField) {
+      requestFields.add(`${resolved.path}.${junctionField}.*`)
       continue
     }
 

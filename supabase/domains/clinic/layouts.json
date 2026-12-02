@@ -5,8 +5,8 @@
       "groupKey": "list",
       "subGroup": "default",
       "payload": {
-        "columns": ["name", "date_of_birth", "phone", "email"],
-        "sort": ["name"]
+        "columns": ["last_name", "first_name", "name", "date_of_birth", "phone", "email"],
+        "sort": ["last_name"]
       }
     },
     {
@@ -14,7 +14,7 @@
       "groupKey": "form",
       "subGroup": "default",
       "payload": {
-        "fields": ["name", "date_of_birth", "phone", "email"]
+        "fields": ["last_name", "first_name", "name", "date_of_birth", "phone", "email"]
       }
     },
     {
@@ -32,6 +32,18 @@
         },
         "entity": "patient",
         "fields": [
+          {
+            "id": "fld_patient_last_name",
+            "field": "last_name",
+            "label": "Last name",
+            "component": "InputText"
+          },
+          {
+            "id": "fld_patient_first_name",
+            "field": "first_name",
+            "label": "First name",
+            "component": "InputText"
+          },
           {
             "id": "fld_patient_name",
             "field": "name",
@@ -62,6 +74,20 @@
                 "id": "group_general",
                 "title": "General",
                 "fields": [
+                  {
+                    "id": "fld_patient_last_name",
+                    "span": 6,
+                    "field": "last_name",
+                    "label": "Last name",
+                    "component": "InputText"
+                  },
+                  {
+                    "id": "fld_patient_first_name",
+                    "span": 6,
+                    "field": "first_name",
+                    "label": "First name",
+                    "component": "InputText"
+                  },
                   {
                     "id": "fld_patient_name",
                     "span": 12,
@@ -110,6 +136,180 @@
       "subGroup": "default",
       "payload": {
         "fields": ["name", "specialty", "phone"]
+      }
+    },
+    {
+      "entityApiName": "practitioner",
+      "groupKey": "entity",
+      "subGroup": "full",
+      "settingId": "2bd53400-8229-4dee-b9c8-7246d50fc338",
+      "payload": {
+        "name": "Practitioner",
+        "__meta": {
+          "name": "Practitioner",
+          "role": null,
+          "status": "published",
+          "settingId": "2bd53400-8229-4dee-b9c8-7246d50fc338"
+        },
+        "entity": "practitioner",
+        "version": 1,
+        "actions": [],
+        "sections": [
+          {
+            "id": "main",
+            "title": "Practitioner",
+            "columns": 12,
+            "groups": [
+              {
+                "id": "group_general",
+                "title": "General",
+                "collapsed": false,
+                "inlineLabels": false,
+                "fields": [
+                  { "id": "fld_pr_name", "span": 6, "field": "name", "label": "Name", "component": "InputText" },
+                  { "id": "fld_pr_is_active", "span": 6, "field": "is_active", "label": "Active", "component": "ToggleSwitch" },
+                  { "id": "fld_pr_specialty", "span": 6, "field": "specialty", "label": "Specialty", "component": "InputText" },
+                  { "id": "fld_pr_region", "span": 6, "field": "region_id", "label": "Region", "component": "AutoComplete", "relatedCollection": "regions" }
+                ]
+              },
+              {
+                "id": "group_contact",
+                "title": "Contact",
+                "collapsed": false,
+                "inlineLabels": false,
+                "fields": [
+                  { "id": "fld_pr_phone", "span": 6, "field": "phone", "label": "Phone", "component": "InputText" }
+                ]
+              }
+            ]
+          }
+        ],
+        "systemInfo": { "enabled": true, "collapsed": true }
+      }
+    },
+    {
+      "entityApiName": "practitioner",
+      "groupKey": "entity",
+      "subGroup": "compact",
+      "settingId": "a535f6f5-3841-41eb-9cc3-af5b4ca276b1",
+      "payload": {
+        "name": "Practitioner compact",
+        "__meta": {
+          "name": "Practitioner compact",
+          "role": null,
+          "status": "published",
+          "settingId": "a535f6f5-3841-41eb-9cc3-af5b4ca276b1"
+        },
+        "entity": "practitioner",
+        "version": 1,
+        "actions": [],
+        "fields": [
+          { "id": "fld_pr_c_specialty", "field": "specialty", "label": "Specialty", "component": "InputText" },
+          { "id": "fld_pr_c_phone", "field": "phone", "label": "Phone", "component": "InputText" },
+          { "id": "fld_pr_c_region", "field": "region_id", "label": "Region", "component": "AutoComplete", "relatedCollection": "regions" }
+        ],
+        "relatedCounts": [],
+        "sections": [
+          {
+            "id": "main",
+            "title": "Practitioner",
+            "columns": 12,
+            "groups": [
+              {
+                "id": "group_general",
+                "title": "General",
+                "collapsed": false,
+                "inlineLabels": true,
+                "fields": [
+                  { "id": "fld_pr_c_specialty", "span": 6, "field": "specialty", "label": "Specialty", "component": "InputText" },
+                  { "id": "fld_pr_c_phone", "span": 6, "field": "phone", "label": "Phone", "component": "InputText" },
+                  { "id": "fld_pr_c_region", "span": 6, "field": "region_id", "label": "Region", "component": "AutoComplete", "relatedCollection": "regions" }
+                ]
+              }
+            ]
+          }
+        ],
+        "systemInfo": { "enabled": false, "collapsed": true }
+      }
+    },
+    {
+      "entityApiName": "practitioner",
+      "groupKey": "RecordPage",
+      "subGroup": "full",
+      "settingId": "2b91a9f8-599f-4c14-94a4-a9094a928f54",
+      "payload": {
+        "name": "Practitioner",
+        "__meta": {
+          "name": "Practitioner",
+          "role": null,
+          "status": "published",
+          "settingId": "2b91a9f8-599f-4c14-94a4-a9094a928f54"
+        },
+        "entity": "practitioner",
+        "version": 1,
+        "pageLayoutId": "2bd53400-8229-4dee-b9c8-7246d50fc338",
+        "sidebarEnabled": true,
+        "mainSize": 65,
+        "listDetailPanel": {
+          "enabled": true,
+          "masterSize": 55,
+          "contentMode": "fullPageLayout",
+          "orientation": "sideBySide",
+          "detailMinSize": 15
+        },
+        "regions": [
+          {
+            "id": "region_pr_header",
+            "key": "header",
+            "title": "Header",
+            "components": [
+              { "id": "cmp_pr_highlights", "type": "highlights", "label": "Highlights", "compactView": "inline", "compactLayoutId": "a535f6f5-3841-41eb-9cc3-af5b4ca276b1", "actionLayoutId": null, "visibleActionButtons": 5 }
+            ]
+          },
+          {
+            "id": "region_pr_main",
+            "key": "main",
+            "title": "Main",
+            "components": [
+              { "id": "cmp_pr_detail", "type": "detail", "label": "Practitioner", "pageLayoutId": "2bd53400-8229-4dee-b9c8-7246d50fc338" }
+            ]
+          },
+          {
+            "id": "region_pr_sidebar",
+            "key": "sidebar",
+            "title": "Sidebar",
+            "components": [
+              { "id": "cmp_pr_activity", "type": "activityLog", "label": "Activity log", "activityLog": { "actions": ["create", "update", "delete"], "maxItems": 5, "showDeltas": true } }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "entityApiName": "practitioner",
+      "groupKey": "list",
+      "subGroup": "table",
+      "settingId": "2221f6b3-b177-4d13-97d2-b97d533c0565",
+      "payload": {
+        "name": "All practitioners",
+        "__meta": {
+          "name": "All practitioners",
+          "role": null,
+          "status": "published",
+          "settingId": "2221f6b3-b177-4d13-97d2-b97d533c0565"
+        },
+        "sort": { "field": "name", "order": 1 },
+        "logic": "and",
+        "columns": [
+          { "field": "name", "header": "Name", "enabled": true, "component": "InputText" },
+          { "field": "specialty", "header": "Specialty", "enabled": true, "component": "InputText" },
+          { "field": "phone", "header": "Phone", "enabled": true, "component": "InputText" },
+          { "field": "region_id", "header": "Region", "enabled": true, "component": "AutoComplete", "relatedCollection": "regions" },
+          { "field": "is_active", "header": "Active", "enabled": true, "component": "ToggleSwitch" }
+        ],
+        "groupBy": null,
+        "conditions": [],
+        "recordLinkField": null
       }
     },
     {
@@ -546,6 +746,456 @@
         ],
         "systemInfo": { "enabled": false, "collapsed": true },
         "relatedCounts": []
+      }
+    },
+    {
+      "entityApiName": "appointment",
+      "groupKey": "Scheduler",
+      "subGroup": "full",
+      "settingId": "clinic-appointment-scheduler",
+      "payload": {
+        "name": "Appointments scheduler",
+        "viewMode": "resourceCalendar",
+        "resource": {
+          "title": "Practitioners",
+          "collection": "practitioner",
+          "primaryKey": "id",
+          "labelField": "name",
+          "eventField": "practitioner_id"
+        },
+        "event": {
+          "collection": "appointment",
+          "primaryKey": "id",
+          "titleField": "patient_id",
+          "titleFields": ["patient_id"],
+          "startField": "starts_at",
+          "endField": "ends_at",
+          "resourceField": "practitioner_id",
+          "resourceFields": ["practitioner_id"],
+          "statusField": "reminder_status",
+          "statusColors": {
+            "queued": "#94a3b8",
+            "sent": "#3b82f6",
+            "delivered": "#22c55e",
+            "failed": "#ef4444"
+          },
+          "defaultTitle": "New appointment",
+          "clickAction": "openEditDialog",
+          "allowDelete": true,
+          "availability": {
+            "enabled": true,
+            "collection": "crm_schedule",
+            "resourceField": "provider",
+            "startField": "date_start",
+            "endField": "date_end",
+            "typeField": "type",
+            "intakeValue": "intake",
+            "blockValue": "block"
+          },
+          "sourceMode": "direct"
+        }
+      }
+    },
+    {
+      "entityApiName": "crm_schedule",
+      "groupKey": "Scheduler",
+      "subGroup": "full",
+      "settingId": "clinic-schedule-scheduler",
+      "payload": {
+        "name": "Work schedule",
+        "viewMode": "resourceCalendar",
+        "resource": {
+          "title": "Practitioners",
+          "collection": "practitioner",
+          "primaryKey": "id",
+          "labelField": "name",
+          "eventField": "provider"
+        },
+        "event": {
+          "collection": "crm_schedule",
+          "primaryKey": "id",
+          "titleField": "type",
+          "titleFields": ["type"],
+          "startField": "date_start",
+          "endField": "date_end",
+          "resourceField": "provider",
+          "resourceFields": ["provider"],
+          "statusField": "type",
+          "statusColors": {
+            "intake": "#22c55e",
+            "block": "#ef4444"
+          },
+          "defaultTitle": "New slot",
+          "clickAction": "openEditDialog",
+          "allowDelete": true,
+          "availability": null,
+          "sourceMode": "direct"
+        }
+      }
+    },
+    {
+      "entityApiName": "crm_schedule_template",
+      "groupKey": "entity",
+      "subGroup": "full",
+      "settingId": "a4209b01-eab3-4b62-9346-c085929b0113",
+      "payload": {
+        "name": "Schedule template",
+        "__meta": {
+          "name": "Schedule template",
+          "role": null,
+          "status": "published",
+          "settingId": "a4209b01-eab3-4b62-9346-c085929b0113"
+        },
+        "entity": "crm_schedule_template",
+        "version": 1,
+        "actions": [],
+        "sections": [
+          {
+            "id": "main",
+            "title": "Schedule template",
+            "columns": 12,
+            "groups": [
+              {
+                "id": "group_general",
+                "title": "General",
+                "collapsed": false,
+                "inlineLabels": false,
+                "fields": [
+                  { "id": "fld_tpl_provider", "span": 6, "field": "provider", "label": "Provider", "component": "AutoComplete", "relatedCollection": "practitioner" },
+                  { "id": "fld_tpl_type", "span": 3, "field": "type", "label": "Type", "component": "Select" },
+                  { "id": "fld_tpl_status", "span": 3, "field": "status", "label": "Status", "component": "Select" },
+                  { "id": "fld_tpl_date_start", "span": 6, "field": "date_start", "label": "Valid from", "component": "DatePicker" },
+                  { "id": "fld_tpl_date_end", "span": 6, "field": "date_end", "label": "Valid to", "component": "DatePicker" }
+                ]
+              },
+              {
+                "id": "group_rule",
+                "title": "Recurrence rule",
+                "collapsed": false,
+                "inlineLabels": false,
+                "fields": [
+                  { "id": "fld_tpl_template", "span": 12, "field": "template", "label": "Recurrence rule", "component": "Repeater" }
+                ]
+              },
+              {
+                "id": "group_notes",
+                "title": "Notes",
+                "collapsed": false,
+                "inlineLabels": false,
+                "fields": [
+                  { "id": "fld_tpl_note", "span": 12, "field": "note", "label": "Note", "component": "Textarea" }
+                ]
+              }
+            ]
+          }
+        ],
+        "systemInfo": { "enabled": true, "collapsed": true }
+      }
+    },
+    {
+      "entityApiName": "crm_schedule_template",
+      "groupKey": "entity",
+      "subGroup": "compact",
+      "settingId": "b39b2c5d-22cf-48f6-bb2e-14e2bb80a383",
+      "payload": {
+        "name": "Schedule template compact",
+        "__meta": {
+          "name": "Schedule template compact",
+          "role": null,
+          "status": "published",
+          "settingId": "b39b2c5d-22cf-48f6-bb2e-14e2bb80a383"
+        },
+        "entity": "crm_schedule_template",
+        "version": 1,
+        "actions": [],
+        "fields": [
+          { "id": "fld_tpl_c_provider", "field": "provider", "label": "Provider", "component": "AutoComplete", "relatedCollection": "practitioner" },
+          { "id": "fld_tpl_c_type", "field": "type", "label": "Type", "component": "Select" },
+          { "id": "fld_tpl_c_status", "field": "status", "label": "Status", "component": "Select" },
+          { "id": "fld_tpl_c_date_start", "field": "date_start", "label": "Valid from", "component": "DatePicker" }
+        ],
+        "relatedCounts": [],
+        "sections": [
+          {
+            "id": "main",
+            "title": "Schedule template",
+            "columns": 12,
+            "groups": [
+              {
+                "id": "group_general",
+                "title": "General",
+                "collapsed": false,
+                "inlineLabels": true,
+                "fields": [
+                  { "id": "fld_tpl_c_provider", "span": 6, "field": "provider", "label": "Provider", "component": "AutoComplete", "relatedCollection": "practitioner" },
+                  { "id": "fld_tpl_c_type", "span": 3, "field": "type", "label": "Type", "component": "Select" },
+                  { "id": "fld_tpl_c_status", "span": 3, "field": "status", "label": "Status", "component": "Select" },
+                  { "id": "fld_tpl_c_date_start", "span": 6, "field": "date_start", "label": "Valid from", "component": "DatePicker" }
+                ]
+              }
+            ]
+          }
+        ],
+        "systemInfo": { "enabled": false, "collapsed": true }
+      }
+    },
+    {
+      "entityApiName": "crm_schedule_template",
+      "groupKey": "RecordPage",
+      "subGroup": "full",
+      "settingId": "684b6ef9-ef26-49ea-9cf1-856f1b728360",
+      "payload": {
+        "name": "Schedule template",
+        "__meta": {
+          "name": "Schedule template",
+          "role": null,
+          "status": "published",
+          "settingId": "684b6ef9-ef26-49ea-9cf1-856f1b728360"
+        },
+        "entity": "crm_schedule_template",
+        "version": 1,
+        "pageLayoutId": "a4209b01-eab3-4b62-9346-c085929b0113",
+        "sidebarEnabled": true,
+        "mainSize": 65,
+        "listDetailPanel": {
+          "enabled": true,
+          "masterSize": 55,
+          "contentMode": "fullPageLayout",
+          "orientation": "sideBySide",
+          "detailMinSize": 15
+        },
+        "regions": [
+          {
+            "id": "region_tpl_header",
+            "key": "header",
+            "title": "Header",
+            "components": [
+              { "id": "cmp_tpl_highlights", "type": "highlights", "label": "Highlights", "compactView": "inline", "compactLayoutId": "b39b2c5d-22cf-48f6-bb2e-14e2bb80a383", "actionLayoutId": null, "visibleActionButtons": 5 }
+            ]
+          },
+          {
+            "id": "region_tpl_main",
+            "key": "main",
+            "title": "Main",
+            "components": [
+              { "id": "cmp_tpl_detail", "type": "detail", "label": "Schedule template", "pageLayoutId": "a4209b01-eab3-4b62-9346-c085929b0113" }
+            ]
+          },
+          {
+            "id": "region_tpl_sidebar",
+            "key": "sidebar",
+            "title": "Sidebar",
+            "components": [
+              { "id": "cmp_tpl_activity", "type": "activityLog", "label": "Activity log", "activityLog": { "actions": ["create", "update", "delete"], "maxItems": 5, "showDeltas": true } }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "entityApiName": "crm_schedule_template",
+      "groupKey": "list",
+      "subGroup": "table",
+      "settingId": "a0dde45d-1959-4a8e-a2da-5045f908f3bc",
+      "payload": {
+        "name": "All templates",
+        "__meta": {
+          "name": "All templates",
+          "role": null,
+          "status": "published",
+          "settingId": "a0dde45d-1959-4a8e-a2da-5045f908f3bc"
+        },
+        "sort": { "field": "date_start", "order": -1 },
+        "logic": "and",
+        "columns": [
+          { "field": "name", "header": "Name", "enabled": true, "component": "InputText" },
+          { "field": "provider", "header": "Provider", "enabled": true, "component": "AutoComplete", "relatedCollection": "practitioner" },
+          { "field": "type", "header": "Type", "enabled": true, "component": "Select" },
+          { "field": "status", "header": "Status", "enabled": true, "component": "Select" },
+          { "field": "date_start", "header": "Valid from", "enabled": true, "component": "DatePicker" },
+          { "field": "date_end", "header": "Valid to", "enabled": true, "component": "DatePicker" }
+        ],
+        "groupBy": null,
+        "conditions": [],
+        "recordLinkField": null
+      }
+    },
+    {
+      "entityApiName": "crm_schedule",
+      "groupKey": "entity",
+      "subGroup": "full",
+      "settingId": "bd8c0d07-e063-43c4-a729-c5e8402f9520",
+      "payload": {
+        "name": "Schedule slot",
+        "__meta": {
+          "name": "Schedule slot",
+          "role": null,
+          "status": "published",
+          "settingId": "bd8c0d07-e063-43c4-a729-c5e8402f9520"
+        },
+        "entity": "crm_schedule",
+        "version": 1,
+        "actions": [],
+        "sections": [
+          {
+            "id": "main",
+            "title": "Schedule slot",
+            "columns": 12,
+            "groups": [
+              {
+                "id": "group_general",
+                "title": "General",
+                "collapsed": false,
+                "inlineLabels": false,
+                "fields": [
+                  { "id": "fld_slot_provider", "span": 6, "field": "provider", "label": "Provider", "component": "AutoComplete", "relatedCollection": "practitioner" },
+                  { "id": "fld_slot_type", "span": 6, "field": "type", "label": "Type", "component": "Select" },
+                  { "id": "fld_slot_date_start", "span": 6, "field": "date_start", "label": "Starts at", "component": "DatePicker" },
+                  { "id": "fld_slot_date_end", "span": 6, "field": "date_end", "label": "Ends at", "component": "DatePicker" },
+                  { "id": "fld_slot_template", "span": 12, "field": "template", "label": "Template", "component": "AutoComplete", "relatedCollection": "crm_schedule_template" }
+                ]
+              },
+              {
+                "id": "group_notes",
+                "title": "Notes",
+                "collapsed": false,
+                "inlineLabels": false,
+                "fields": [
+                  { "id": "fld_slot_note", "span": 12, "field": "note", "label": "Note", "component": "Textarea" }
+                ]
+              }
+            ]
+          }
+        ],
+        "systemInfo": { "enabled": true, "collapsed": true }
+      }
+    },
+    {
+      "entityApiName": "crm_schedule",
+      "groupKey": "entity",
+      "subGroup": "compact",
+      "settingId": "09a3a4cb-f72a-4bf7-92bf-5420eaa9aa1b",
+      "payload": {
+        "name": "Schedule slot compact",
+        "__meta": {
+          "name": "Schedule slot compact",
+          "role": null,
+          "status": "published",
+          "settingId": "09a3a4cb-f72a-4bf7-92bf-5420eaa9aa1b"
+        },
+        "entity": "crm_schedule",
+        "version": 1,
+        "actions": [],
+        "fields": [
+          { "id": "fld_slot_c_provider", "field": "provider", "label": "Provider", "component": "AutoComplete", "relatedCollection": "practitioner" },
+          { "id": "fld_slot_c_type", "field": "type", "label": "Type", "component": "Select" },
+          { "id": "fld_slot_c_date_start", "field": "date_start", "label": "Starts at", "component": "DatePicker" },
+          { "id": "fld_slot_c_date_end", "field": "date_end", "label": "Ends at", "component": "DatePicker" }
+        ],
+        "relatedCounts": [],
+        "sections": [
+          {
+            "id": "main",
+            "title": "Schedule slot",
+            "columns": 12,
+            "groups": [
+              {
+                "id": "group_general",
+                "title": "General",
+                "collapsed": false,
+                "inlineLabels": true,
+                "fields": [
+                  { "id": "fld_slot_c_provider", "span": 6, "field": "provider", "label": "Provider", "component": "AutoComplete", "relatedCollection": "practitioner" },
+                  { "id": "fld_slot_c_type", "span": 6, "field": "type", "label": "Type", "component": "Select" },
+                  { "id": "fld_slot_c_date_start", "span": 6, "field": "date_start", "label": "Starts at", "component": "DatePicker" },
+                  { "id": "fld_slot_c_date_end", "span": 6, "field": "date_end", "label": "Ends at", "component": "DatePicker" }
+                ]
+              }
+            ]
+          }
+        ],
+        "systemInfo": { "enabled": false, "collapsed": true }
+      }
+    },
+    {
+      "entityApiName": "crm_schedule",
+      "groupKey": "RecordPage",
+      "subGroup": "full",
+      "settingId": "233f6726-8804-4ea6-9d5e-414aaaf031cd",
+      "payload": {
+        "name": "Schedule slot",
+        "__meta": {
+          "name": "Schedule slot",
+          "role": null,
+          "status": "published",
+          "settingId": "233f6726-8804-4ea6-9d5e-414aaaf031cd"
+        },
+        "entity": "crm_schedule",
+        "version": 1,
+        "pageLayoutId": "bd8c0d07-e063-43c4-a729-c5e8402f9520",
+        "sidebarEnabled": true,
+        "mainSize": 65,
+        "listDetailPanel": {
+          "enabled": true,
+          "masterSize": 55,
+          "contentMode": "fullPageLayout",
+          "orientation": "sideBySide",
+          "detailMinSize": 15
+        },
+        "regions": [
+          {
+            "id": "region_slot_header",
+            "key": "header",
+            "title": "Header",
+            "components": [
+              { "id": "cmp_slot_highlights", "type": "highlights", "label": "Highlights", "compactView": "inline", "compactLayoutId": "09a3a4cb-f72a-4bf7-92bf-5420eaa9aa1b", "actionLayoutId": null, "visibleActionButtons": 5 }
+            ]
+          },
+          {
+            "id": "region_slot_main",
+            "key": "main",
+            "title": "Main",
+            "components": [
+              { "id": "cmp_slot_detail", "type": "detail", "label": "Schedule slot", "pageLayoutId": "bd8c0d07-e063-43c4-a729-c5e8402f9520" }
+            ]
+          },
+          {
+            "id": "region_slot_sidebar",
+            "key": "sidebar",
+            "title": "Sidebar",
+            "components": [
+              { "id": "cmp_slot_activity", "type": "activityLog", "label": "Activity log", "activityLog": { "actions": ["create", "update", "delete"], "maxItems": 5, "showDeltas": true } }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "entityApiName": "crm_schedule",
+      "groupKey": "list",
+      "subGroup": "table",
+      "settingId": "b29ff08a-e2ab-458f-a951-7da6d536f372",
+      "payload": {
+        "name": "All slots",
+        "__meta": {
+          "name": "All slots",
+          "role": null,
+          "status": "published",
+          "settingId": "b29ff08a-e2ab-458f-a951-7da6d536f372"
+        },
+        "sort": { "field": "date_start", "order": 1 },
+        "logic": "and",
+        "columns": [
+          { "field": "name", "header": "Name", "enabled": true, "component": "InputText" },
+          { "field": "provider", "header": "Provider", "enabled": true, "component": "AutoComplete", "relatedCollection": "practitioner" },
+          { "field": "type", "header": "Type", "enabled": true, "component": "Select" },
+          { "field": "date_start", "header": "Starts at", "enabled": true, "component": "DatePicker" },
+          { "field": "date_end", "header": "Ends at", "enabled": true, "component": "DatePicker" },
+          { "field": "template", "header": "Template", "enabled": true, "component": "AutoComplete", "relatedCollection": "crm_schedule_template" }
+        ],
+        "groupBy": null,
+        "conditions": [],
+        "recordLinkField": null
       }
     }
   ]

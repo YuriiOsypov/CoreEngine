@@ -69,6 +69,10 @@ import {
 } from '@/modules/entities/services/collectionSchema'
 import { loadChildLookupFieldSettings } from '@/modules/config/services/layoutSettings'
 import { findRelationForField } from '@/modules/entities/utils/fieldMapper'
+import {
+  findM2MRelation,
+  m2mJunctionFieldName,
+} from '@/modules/entities/utils/m2mSchema'
 import { isFieldM2O } from '@/modules/entities/utils/relatedTransferSchema'
 import { relatedCollectionForCollectionField } from '@/core/relationHelpers'
 import { resolveRecordKey } from '@/core/utils/object'
@@ -231,6 +235,10 @@ const formStateTick = ref(0)
 /** Canonical field-config child lookups (layout hydrate can miss some fields). */
 const childLookupByField = ref<Record<string, LayoutFieldChildLookup>>({})
 const childLookupM2OByField = ref<Record<string, boolean>>({})
+/** Junction FK field name per M2M layout field (related side). */
+const m2mJunctionByField = ref<Record<string, string | null>>({})
+/** Related collection api_name per M2M layout field (layout may omit it). */
+const m2mRelatedCollectionByField = ref<Record<string, string>>({})
 
 watch(
   () =>
@@ -241,9 +249,12 @@ watch(
   ([entity, fieldKey]) => {
     if (!entity || !fieldKey) {
       childLookupByField.value = {}
+      m2mJunctionByField.value = {}
+      m2mRelatedCollectionByField.value = {}
       return
     }
     void hydrateChildLookupSettings(entity)
+    void hydrateM2MRelationMeta(entity)
   },
   { immediate: true },
 )
@@ -266,6 +277,48 @@ async function hydrateChildLookupSettings(entity: string): Promise<void> {
     childLookupByField.value = {}
     childLookupM2OByField.value = {}
   }
+}
+
+async function hydrateM2MRelationMeta(entity: string): Promise<void> {
+  const m2mFields = visibleFields.value.filter(isM2MMultiSelectField)
+  if (!m2mFields.length) {
+    m2mJunctionByField.value = {}
+    m2mRelatedCollectionByField.value = {}
+    return
+  }
+  try {
+    const relations = (await getCachedRelations()) as RelationDefinition[]
+    const junctions: Record<string, string | null> = {}
+    const related: Record<string, string> = {}
+    for (const field of m2mFields) {
+      junctions[field.field] = m2mJunctionFieldName(
+        entity,
+        field.field,
+        relations,
+      )
+      const fromLayout = field.relatedCollection?.trim() || ''
+      if (fromLayout) {
+        related[field.field] = fromLayout
+        continue
+      }
+      const relation = findM2MRelation(entity, field.field, relations)
+      const relatedCollection = relation?.related_collection?.trim() || ''
+      if (relatedCollection) related[field.field] = relatedCollection
+    }
+    m2mJunctionByField.value = junctions
+    m2mRelatedCollectionByField.value = related
+  } catch {
+    m2mJunctionByField.value = {}
+    m2mRelatedCollectionByField.value = {}
+  }
+}
+
+function m2mRelatedCollectionFor(field: LayoutFieldMetadata): string | undefined {
+  return (
+    m2mRelatedCollectionByField.value[field.field] ||
+    field.relatedCollection ||
+    undefined
+  )
 }
 
 function childLookupFor(
@@ -1013,7 +1066,9 @@ defineExpose({ validateRequired })
                 <CrmM2MMultiSelect
                   v-else-if="isM2MMultiSelectField(field)"
                   :model-value="formState[field.field]"
-                  :collection="field.relatedCollection"
+                  :collection="m2mRelatedCollectionFor(field)"
+                  :template="autoComplete.templates[field.field]"
+                  :junction-field="m2mJunctionByField[field.field]"
                   :disabled="
                     readonly ||
                     readonlyFieldNames.has(field.field) ||

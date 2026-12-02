@@ -23,6 +23,7 @@ import {
 } from '@/core/navigation/navTargetRoute'
 import { currentUser } from '@/core/currentUser'
 import { fileAssetUrl } from '@/core/graphql/filesProxy'
+import { fetchAvailableRegions } from '@/core/graphql/regionContextApi'
 import { orgLogoFileId } from '@/core/orgLocale'
 import { getEffectiveSetupAccess } from '@/core/setupAccess'
 import { canUseBffAuth, logoutWithBff } from '@/core/auth/session'
@@ -30,6 +31,7 @@ import AppearanceMenu from './AppearanceMenu.vue'
 import CrmRegistryIcon from './CrmRegistryIcon.vue'
 import FavoriteLabelDialog from './FavoriteLabelDialog.vue'
 import RolePreviewSelector from './RolePreviewSelector.vue'
+import RegionContextSelector from './RegionContextSelector.vue'
 import type { NavLink } from '@/interfaces'
 
 const props = withDefaults(
@@ -105,6 +107,7 @@ const renameFavId = ref<string | null>(null)
 const renameLabelDialogVisible = ref(false)
 const renameLabelInitial = ref('')
 const translationLanguage = ref<TranslationLanguage>(getTranslationLanguage())
+const currentRegionLabel = ref('')
 const translationLanguageOptions = computed(() =>
   TRANSLATION_LANGUAGE_OPTIONS.map((option) => ({
     ...option,
@@ -114,6 +117,30 @@ const translationLanguageOptions = computed(() =>
     ),
   })),
 )
+
+function handleRegionChanged(_regionId: string | null, label: string): void {
+  currentRegionLabel.value = label.trim()
+}
+
+async function loadCurrentRegionLabel(): Promise<void> {
+  try {
+    const user = await currentUser()
+    if (user.accessAllRegions) {
+      currentRegionLabel.value = t('app.regionContextAll', 'All regions')
+      return
+    }
+    const regionId = user.regionId?.trim() || user.currentRegionId?.trim() || ''
+    if (!regionId) {
+      currentRegionLabel.value = ''
+      return
+    }
+    const regions = await fetchAvailableRegions()
+    const matched = regions.find((region) => region.id === regionId)
+    currentRegionLabel.value = matched?.name?.trim() || regionId
+  } catch {
+    // Keep whatever label we already have (e.g. from the popover selector).
+  }
+}
 
 const brandLabel = computed(
   () => app.value?.label?.trim() || t('navigation.appFallback', 'CoreEngine'),
@@ -245,6 +272,8 @@ async function handleLogout(): Promise<void> {
 
 onMounted(async () => {
   void reload()
+  // Region label must load with the header — selector lives in a lazy Popover.
+  void loadCurrentRegionLabel()
   try {
     const [user, setupAccess] = await Promise.all([
       currentUser(),
@@ -304,6 +333,11 @@ defineExpose({ reload })
       </span>
       <span class="app-top-bar__brand-text">{{ brandLabel }}</span>
     </button>
+    <span
+      v-if="currentRegionLabel"
+      class="app-top-bar__region"
+      :title="currentRegionLabel"
+    >{{ currentRegionLabel }}</span>
 
     <span
       v-if="props.sandbox"
@@ -459,6 +493,7 @@ defineExpose({ reload })
             @preview-active="emit('preview-active', $event)"
             @preview-label="emit('preview-label', $event)"
           />
+          <RegionContextSelector @region-changed="handleRegionChanged" />
           <div class="app-top-bar__user-row">
             <label
               class="text-muted-color text-[0.8rem] font-semibold"
@@ -558,6 +593,17 @@ defineExpose({ reload })
   font-size: 0.95rem;
   font-weight: 700;
   letter-spacing: -0.01em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.app-top-bar__region {
+  color: var(--p-text-color, #0f172a);
+  font-size: 0.85rem;
+  font-weight: 600;
+  max-width: 12rem;
+  opacity: 0.72;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

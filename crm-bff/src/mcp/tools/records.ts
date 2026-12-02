@@ -4,6 +4,7 @@ import {
   createRecord,
   findManyRecords,
   findOneRecord,
+  findOneRecordAuditSnapshot,
   SYSTEM_RECORD_ACCESS,
   updateRecord,
 } from '../../adapters/records/facade.js'
@@ -147,7 +148,7 @@ export async function runMcpUpdateRecord(
     const actorUserId = actorIdFromMe(me)
     let before: Record<string, unknown> | null = null
     try {
-      before = await findOneRecord(entity, id, null, SYSTEM_RECORD_ACCESS)
+      before = await findOneRecordAuditSnapshot(entity, id, SYSTEM_RECORD_ACCESS)
     } catch {
       before = null
     }
@@ -162,7 +163,11 @@ export async function runMcpUpdateRecord(
       audit: async () => {
         let after: Record<string, unknown> = updated
         try {
-          after = await findOneRecord(entity, id, null, SYSTEM_RECORD_ACCESS)
+          after = await findOneRecordAuditSnapshot(
+            entity,
+            id,
+            SYSTEM_RECORD_ACCESS,
+          )
         } catch {
           after = updated
         }

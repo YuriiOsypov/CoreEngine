@@ -236,6 +236,11 @@ export const typeDefs = /* GraphQL */ `
     or access_all_regions (independent of Owner RLS; fail closed).
     """
     rowLevelFilterByUserRegion: Boolean!
+    """
+    When true, object is shared across regions: no system region_id
+    (no stamp/filter). Document objects are always shared.
+    """
+    shareAcrossRegions: Boolean!
     """Platform / internal object — hidden from Object Manager pickers."""
     internal: Boolean!
     fields: [Field!]!
@@ -280,6 +285,11 @@ export const typeDefs = /* GraphQL */ `
     verified app_users.region_id / access_all_regions).
     """
     rowLevelFilterByUserRegion: Boolean
+    """
+    Pass true to share records across all regions (retire system region_id).
+    Pass false to restore region stamp/filter. Independent of Owner RLS.
+    """
+    shareAcrossRegions: Boolean
   }
 
   """Create a new registry object (Object Manager)."""
@@ -802,6 +812,15 @@ export const typeDefs = /* GraphQL */ `
     name: String!
     isActive: Boolean!
     userCount: Int!
+    """Address object (country / street / city / state / postalCode)."""
+    address: JSON
+    """public.files id of the region logo image."""
+    logo: ID
+    """Catalog Location id (Region → Location)."""
+    location: ID
+    phone: String
+    email: String
+    note: String
   }
 
   type TransferOwnedRecordsEntityResult {
@@ -902,11 +921,23 @@ export const typeDefs = /* GraphQL */ `
   input CreateAppRegionInput {
     name: String!
     isActive: Boolean = true
+    address: JSON
+    logo: ID
+    location: ID
+    phone: String
+    email: String
+    note: String
   }
 
   input UpdateAppRegionInput {
     name: String
     isActive: Boolean
+    address: JSON
+    logo: ID
+    location: ID
+    phone: String
+    email: String
+    note: String
   }
 
   type CurrentUser {
@@ -998,6 +1029,11 @@ export const typeDefs = /* GraphQL */ `
     deleteAppRole(id: ID!): Boolean!
     createAppUser(input: CreateAppUserInput!): AppUserAdmin!
     updateAppUser(id: ID!, input: UpdateAppUserInput!): AppUserAdmin!
+    """
+    Update the signed-in user's home region (profile). Pass null for All regions
+    when the caller may hold access_all_regions (admin or existing grant).
+    """
+    updateMyRegion(regionId: ID): CurrentUser!
     setAppUserPassword(id: ID!, password: String!): Boolean!
     createAppTeam(input: CreateAppTeamInput!): AppTeamAdmin!
     updateAppTeam(id: ID!, input: UpdateAppTeamInput!): AppTeamAdmin!

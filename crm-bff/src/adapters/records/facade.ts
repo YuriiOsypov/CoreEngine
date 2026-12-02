@@ -7,7 +7,12 @@ import {
 import { isUsersAssetCollection } from '../../users/userNames.js'
 import { isRegionsAssetCollection } from '../../regions/regionNames.js'
 import { listRoles } from '../../services/rolesService.js'
-import { listRegionAssets } from '../../services/regionAdminService.js'
+import {
+  createAppRegion,
+  listRegionAssets,
+  regionInputFromRecordData,
+  updateAppRegion,
+} from '../../services/regionAdminService.js'
 import { listUsers, updateUserProfile } from '../usersAdapter.js'
 import { findFile, findFiles, listFiles, listRecordFiles } from '../filesAdapter.js'
 import { assertMeEntityPermission } from '../../services/rolePermissions.js'
@@ -582,6 +587,8 @@ async function expandO2M(
   access: RecordAccess,
   fields?: string[] | null,
 ): Promise<Record<string, unknown>[]> {
+  // Do not expand on null fields — "expand all aliases" recurses through
+  // junction → related → alias and hangs list/detail reads.
   if (!nodes.length || !fields?.length) return nodes
 
   const rels = await loadO2MRelations(entity)
@@ -874,6 +881,29 @@ async function findManyRegionAssets(
   }
 }
 
+/** Region records are platform config: admins (or system) only, any action. */
+function assertRegionRecordWriteAccess(access: RecordAccess): void {
+  if (isSystemRecordAccess(access)) return
+  const me = access.me
+  if (!me?.id || !(me.adminAccess || me.roleAdminAccess)) {
+    throw new Error('Permission denied: regions are managed by administrators')
+  }
+}
+
+async function findOneRegionRecord(
+  id: string,
+  fields: string[] | null | undefined,
+): Promise<Record<string, unknown>> {
+  const rows = await listRegionAssets({
+    ids: [String(id)],
+    includeInactive: true,
+    limit: 1,
+  })
+  const row = rows[0]
+  if (!row) throw new Error(`Region not found: ${id}`)
+  return projectRegionNode(row, fields)
+}
+
 function normalizeEntityApiName(entity: string): string {
   if (isFormRolesEntity(entity)) return FORM_ROLES_ENTITY
   return entity
@@ -963,6 +993,91 @@ export async function findManyRecords(
   return result
 }
 
+/**
+ * Audit before/after snapshot: full physical row plus shallow O2M/M2M/M2A
+ * junction links (scalar related ids only — no recursive `.*` expand).
+ */
+export async function findOneRecordAuditSnapshot(
+  entity: string,
+  id: string,
+  access: RecordAccess,
+): Promise<Record<string, unknown>> {
+  const record = await findOneRecord(entity, id, null, access)
+  return attachShallowAliasLinksForAudit(entity, record, access)
+}
+
+async function attachShallowAliasLinksForAudit(
+  entity: string,
+  record: Record<string, unknown>,
+  access: RecordAccess,
+): Promise<Record<string, unknown>> {
+  const apiName = await resolveEntity(entity)
+  const parentId = fkIdFromValue(record.id)
+  if (!parentId) return record
+
+  const [o2m, m2a] = await Promise.all([
+    loadO2MRelations(apiName),
+    loadM2ARelations(apiName),
+  ])
+  if (!o2m.length && !m2a.length) return record
+
+  const next: Record<string, unknown> = { ...record }
+
+  for (const rel of o2m) {
+    if (!(await canReadWithAccess(access, rel.junctionEntityApiName))) {
+      next[rel.fieldApiName] = []
+      continue
+    }
+    const junctionFields = new Set<string>(['id', rel.parentFkField])
+    if (rel.junctionField) junctionFields.add(rel.junctionField)
+    if (rel.sortField) junctionFields.add(rel.sortField)
+    const junction = await findManyRecords(
+      rel.junctionEntityApiName,
+      withAccess(
+        {
+          filter: { [rel.parentFkField]: { _eq: parentId } },
+          fields: Array.from(junctionFields),
+          sort: rel.sortField ? [rel.sortField] : ['id'],
+          limit: -1,
+          includeDeleted: false,
+        },
+        access,
+      ),
+    )
+    next[rel.fieldApiName] = junction.nodes
+  }
+
+  for (const rel of m2a) {
+    if (!(await canReadWithAccess(access, rel.junctionEntityApiName))) {
+      next[rel.fieldApiName] = []
+      continue
+    }
+    const junctionFields = new Set<string>([
+      'id',
+      rel.parentFkField,
+      rel.collectionField,
+      rel.itemField,
+    ])
+    if (rel.sortField) junctionFields.add(rel.sortField)
+    const junction = await findManyRecords(
+      rel.junctionEntityApiName,
+      withAccess(
+        {
+          filter: { [rel.parentFkField]: { _eq: parentId } },
+          fields: Array.from(junctionFields),
+          sort: rel.sortField ? [rel.sortField] : ['id'],
+          limit: -1,
+          includeDeleted: false,
+        },
+        access,
+      ),
+    )
+    next[rel.fieldApiName] = junction.nodes
+  }
+
+  return next
+}
+
 export async function findOneRecord(
   entity: string,
   id: string,
@@ -993,14 +1108,7 @@ export async function findOneRecord(
     return row
   }
   if (isRegionsAssetCollection(entity)) {
-    const rows = await listRegionAssets({
-      ids: [String(id)],
-      includeInactive: true,
-      limit: 1,
-    })
-    const row = rows[0]
-    if (!row) throw new Error(`Region not found: ${id}`)
-    return projectRegionNode(row, fields)
+    return findOneRegionRecord(id, fields)
   }
   const apiName = await resolveEntity(entity)
   const store = await resolveRecordsStore(apiName)
@@ -1108,6 +1216,12 @@ export async function createRecord(
       'Create users via Setup → Users (records API cannot create login users)',
     )
   }
+  if (isRegionsAssetCollection(entity)) {
+    assertRegionRecordWriteAccess(options.access)
+    const input = regionInputFromRecordData(data)
+    const created = await createAppRegion({ ...input, name: String(input.name ?? '') })
+    return findOneRegionRecord(created.id, fields)
+  }
   const apiName = await resolveEntity(entity)
   const store = await resolveRecordsStore(apiName)
   // Capture before strip / field ACL — only Modify-all / admin / system may apply it.
@@ -1122,11 +1236,9 @@ export async function createRecord(
   const createMe = isSystemRecordAccess(options.access)
     ? null
     : options.access.me
-  const withoutClientRegion = await stripClientRegionField(
-    apiName,
-    withoutClientAudit,
-    createMe,
-  )
+  const withoutClientRegion = isSystemRecordAccess(options.access)
+    ? withoutClientAudit
+    : await stripClientRegionField(apiName, withoutClientAudit, createMe)
   const strippedRollups = await stripRollupWrites(apiName, withoutClientRegion)
   const stripped = await stripAutoNumberWrites(apiName, strippedRollups)
   const withDefaults = await applyFieldDefaultsOnCreate(apiName, stripped)
@@ -1248,6 +1360,11 @@ export async function updateRecord(
       return projected
     }
     return updated
+  }
+  if (isRegionsAssetCollection(entity)) {
+    assertRegionRecordWriteAccess(options.access)
+    await updateAppRegion(String(id), regionInputFromRecordData(data))
+    return findOneRegionRecord(String(id), fields)
   }
   const apiName = await resolveEntity(entity)
   const store = await resolveRecordsStore(apiName)
@@ -1447,6 +1564,11 @@ export async function softDeleteRecord(
       'Deactivate users via Setup → Users (records API cannot archive login users)',
     )
   }
+  if (isRegionsAssetCollection(entity)) {
+    throw new Error(
+      'Deactivate or delete regions via Setup → Regions (records API cannot archive regions)',
+    )
+  }
   const apiName = await resolveEntity(entity)
   const recordId = String(id)
   const visitKey = `${apiName}:${recordId}`
@@ -1554,6 +1676,11 @@ export async function restoreRecord(
       'Reactivate users via Setup → Users (records API cannot restore login users)',
     )
   }
+  if (isRegionsAssetCollection(entity)) {
+    throw new Error(
+      'Reactivate regions via Setup → Regions (records API cannot restore regions)',
+    )
+  }
   const apiName = await resolveEntity(entity)
   const recordId = String(id)
   const visitKey = `${apiName}:${recordId}`
@@ -1607,6 +1734,11 @@ export async function hardDeleteRecord(
   if (isUsersAssetCollection(entity)) {
     throw new Error(
       'Delete users via Setup → Users (records API cannot hard-delete login users)',
+    )
+  }
+  if (isRegionsAssetCollection(entity)) {
+    throw new Error(
+      'Delete regions via Setup → Regions (records API cannot hard-delete regions)',
     )
   }
   const apiName = await resolveEntity(entity)

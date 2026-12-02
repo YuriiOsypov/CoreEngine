@@ -510,7 +510,7 @@ async function createM2MRegistryField(
   }
   // Lean junction: id + created_at + FKs only (strip legacy name/status/…).
   await ensureLeanJunctionEntity(junctionApiName, { applyDdl })
-  // Hide within the App + Internal (Object Manager / pickers).
+  // Internal (Object Manager / pickers).
   await updateEntityMeta(junctionApiName, {
     hidden: true,
     internal: true,
@@ -1067,8 +1067,8 @@ export async function updateRegistryField(
   return row
 }
 
-/** System envelope fields packs may retire (e.g. Message drops is_active; draft replaces it). */
-const RETIRABLE_SYSTEM_FIELDS = new Set(['is_active'])
+/** System envelope fields packs may retire (Message drops is_active; documents drop region_id). */
+const RETIRABLE_SYSTEM_FIELDS = new Set(['is_active', 'region_id'])
 
 export async function deleteRegistryField(
   entityApiName: string,

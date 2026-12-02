@@ -82,7 +82,7 @@ const {
   refresh,
 } = useSetupLayoutList(collection, layoutType)
 
-void listUserCollections({ includeInternal: true, includeHidden: true }).then((collections) => {
+void listUserCollections({ includeInternal: true }).then((collections) => {
   const match = collections.find((entry) => entry.value === collection.value)
   collectionLabel.value = match?.label ?? collection.value
 })
@@ -90,7 +90,7 @@ void listUserCollections({ includeInternal: true, includeHidden: true }).then((c
 watch(
   () => collection.value,
   () => {
-    void listUserCollections({ includeInternal: true, includeHidden: true }).then((collections) => {
+    void listUserCollections({ includeInternal: true }).then((collections) => {
       const match = collections.find((entry) => entry.value === collection.value)
       collectionLabel.value = match?.label ?? collection.value
     })

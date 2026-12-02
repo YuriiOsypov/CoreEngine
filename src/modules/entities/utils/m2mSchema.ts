@@ -66,6 +66,16 @@ function optionLabel(value: unknown, fallbackId: string): string {
   return fallbackId
 }
 
+/** Comma-separated labels for read-only M2M display. */
+export function formatM2MDisplayValue(
+  value: unknown,
+  junctionField: string | null,
+): string {
+  const options = m2mValueToOptions(value, junctionField)
+  if (!options.length) return '-'
+  return options.map((option) => option.label).join(', ')
+}
+
 /** Normalize loaded junction rows / option arrays into multi-select options. */
 export function m2mValueToOptions(
   value: unknown,

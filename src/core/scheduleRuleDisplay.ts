@@ -44,13 +44,22 @@ export function readScheduleRule(value: unknown): ScheduleRule | null {
       ? record.weekParity
       : 'all'
 
+  const startTime = typeof record.startTime === 'string' ? record.startTime.trim() : ''
+  const endTime = typeof record.endTime === 'string' ? record.endTime.trim() : ''
+  if (!startTime || !endTime) return null
+
+  const daysOfWeek = toNumberList(record.daysOfWeek)
+  const daysOfMonth = toNumberList(record.daysOfMonth)
+  if (frequency === 'monthly' && daysOfMonth.length === 0) return null
+  if (frequency !== 'monthly' && daysOfWeek.length === 0) return null
+
   return {
     frequency,
     weekParity,
-    daysOfWeek: toNumberList(record.daysOfWeek),
-    daysOfMonth: toNumberList(record.daysOfMonth),
-    startTime: typeof record.startTime === 'string' ? record.startTime : '09:00',
-    endTime: typeof record.endTime === 'string' ? record.endTime : '17:00',
+    daysOfWeek,
+    daysOfMonth,
+    startTime,
+    endTime,
   }
 }
 
@@ -63,7 +72,7 @@ export function formatScheduleRuleSummary(value: unknown): string {
   if (rule.frequency === 'monthly') {
     const days = (rule.daysOfMonth ?? []).join(', ')
     return t('schedule.summaryMonthly', 'Monthly on day(s) {days}, {window}', {
-      days: days || '—',
+      days,
       window,
     })
   }
@@ -83,7 +92,7 @@ export function formatScheduleRuleSummary(value: unknown): string {
 
   return t('schedule.summaryWeekly', '{parity} on {days}, {window}', {
     parity,
-    days: days || '—',
+    days,
     window,
   })
 }

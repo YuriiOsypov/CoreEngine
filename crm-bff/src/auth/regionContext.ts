@@ -80,6 +80,7 @@ export async function listActiveRegionIds(): Promise<string[]> {
        FROM public.app_regions
        WHERE is_active = true
        ORDER BY name ASC`,
+      [],
     )
     return rows.map((row) => String(row.id || '').trim()).filter(Boolean)
   } catch {
@@ -87,7 +88,7 @@ export async function listActiveRegionIds(): Promise<string[]> {
   }
 }
 
-/** @deprecated Prefer listActiveRegionIds + accessAllRegions; kept for Setup pickers. */
+/** Regions the caller may pick for create stamp / self home region. */
 export async function listAvailableRegionIdsForMe(
   me: MeUser,
 ): Promise<string[]> {

@@ -54,7 +54,7 @@ All require `Authorization: Bearer {{access_token}}`. Prefer `X-CRM-Automation: 
 | `PUT` / `PATCH` | `/api/v1/:collection/:id` | Update (PK or `uniqueField:value`) |
 | `DELETE` | `/api/v1/:collection/:id` | Soft-delete (`?hard=true` = hard delete) |
 
-`:id` may be the primary key **or** any single-field unique index as `fieldName:value` (first colon separates; URL-encode the value). The field must have `is_unique` in Setup (or a 1-field unique group).
+`:id` may be the primary key **or** any single-field unique index as `fieldName:value` (first colon separates; URL-encode the value). The field must have `is_unique` in Setup (or a 1-field unique group). Lookups and `?upsert=true&by=` resolve through the BFF list path (region-scoped for the JWT user), not raw `ON CONFLICT` on the Postgres unique index.
 
 **SOQL-style query** (compiled to CoreEngine `findMany` — not raw SQL)
 

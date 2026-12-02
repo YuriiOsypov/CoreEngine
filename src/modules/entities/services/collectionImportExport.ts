@@ -695,6 +695,10 @@ async function buildPayloadFromRow(
   return { payload, issues: blockingIssues }
 }
 
+/**
+ * Match existing row for update/upsert via bridge list (inherits session
+ * region filter). Not SQL ON CONFLICT on uq_* column lists.
+ */
 async function findExistingId(
   collection: string,
   primaryKey: string,

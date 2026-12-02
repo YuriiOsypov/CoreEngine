@@ -21,7 +21,6 @@ function isVisibleDataCollection(collection: CollectionDefinition): boolean {
   const name = collection.collection
   if (EXCLUDED_FOLDER_COLLECTIONS.has(name)) return false
   if (collection.meta?.internal === true) return false
-  if (collection.meta?.hidden) return false
   if (isFolderCollection(collection)) return false
   return true
 }

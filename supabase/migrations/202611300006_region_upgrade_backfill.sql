@@ -4,9 +4,9 @@
 --    (scoped users otherwise see zero legacy rows).
 -- 3) Assign home region Default to users with neither region_id nor
 --    access_all_regions.
--- 4) Grant access_all_regions to platform-admin role users so admins keep
---    working after multi-region data appears (not implied forever — ops may
---    clear the grant later). See docs/upgrading.md.
+-- 4) Grant access_all_regions to every existing platform-admin role user
+--    (permanent until cleared in Setup → Users). Review after migrate —
+--    see docs/upgrading.md.
 
 -- Seed Default region (idempotent by lower(name)).
 INSERT INTO public.app_regions (id, name, is_active, updated_at)

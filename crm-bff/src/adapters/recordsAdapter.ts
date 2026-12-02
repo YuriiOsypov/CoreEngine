@@ -4,6 +4,7 @@ export {
   createRecord,
   findManyRecords,
   findOneRecord,
+  findOneRecordAuditSnapshot,
   hardDeleteRecord,
   OPEN_AUTOMATIONS_APPLIED_KEY,
   restoreRecord,

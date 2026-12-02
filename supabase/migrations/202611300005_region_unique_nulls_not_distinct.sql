@@ -1,5 +1,7 @@
 -- Repair unique indexes rebuilt by 202611300004 without expression preservation
 -- or NULLS NOT DISTINCT. Idempotent: skips indexes already correct.
+-- Ops: DROP + CREATE UNIQUE INDEX per uq_* — exclusive lock on large tables;
+-- run in a maintenance window (see docs/upgrading.md).
 
 DO $$
 DECLARE

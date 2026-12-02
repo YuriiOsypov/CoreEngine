@@ -28,6 +28,11 @@ export interface EntityMetaDto {
   rowLevelReadAlsoIfSameTeam: boolean
   /** Legacy pack flag; session region context stamps/filters independently. */
   rowLevelFilterByUserRegion: boolean
+  /**
+   * Shared across regions — no system region_id stamp/filter.
+   * Document objects always report true.
+   */
+  shareAcrossRegions: boolean
   fields: Array<{
     apiName: string
     label: string
@@ -55,6 +60,7 @@ export interface UpdateEntityMetaInput {
   rowLevelReadAlsoIfSameRole?: boolean | null
   rowLevelReadAlsoIfSameTeam?: boolean | null
   rowLevelFilterByUserRegion?: boolean | null
+  shareAcrossRegions?: boolean | null
 }
 
 const ENTITY_META_QUERY = /* GraphQL */ `
@@ -76,6 +82,7 @@ const ENTITY_META_QUERY = /* GraphQL */ `
       rowLevelReadAlsoIfSameRole
       rowLevelReadAlsoIfSameTeam
       rowLevelFilterByUserRegion
+      shareAcrossRegions
       fields {
         apiName
         label
@@ -108,6 +115,7 @@ const UPDATE_ENTITY_META = /* GraphQL */ `
       rowLevelReadAlsoIfSameRole
       rowLevelReadAlsoIfSameTeam
       rowLevelFilterByUserRegion
+      shareAcrossRegions
     }
   }
 `
@@ -173,6 +181,7 @@ export async function fetchEntityMeta(apiName: string): Promise<EntityMetaDto> {
       rowLevelReadAlsoIfSameRole?: boolean | null
       rowLevelReadAlsoIfSameTeam?: boolean | null
       rowLevelFilterByUserRegion?: boolean | null
+      shareAcrossRegions?: boolean | null
       fields: EntityMetaDto['fields']
     }
   }>(ENTITY_META_QUERY, { apiName })
@@ -197,6 +206,7 @@ export async function fetchEntityMeta(apiName: string): Promise<EntityMetaDto> {
     rowLevelReadAlsoIfSameRole: Boolean(row.rowLevelReadAlsoIfSameRole),
     rowLevelReadAlsoIfSameTeam: Boolean(row.rowLevelReadAlsoIfSameTeam),
     rowLevelFilterByUserRegion: Boolean(row.rowLevelFilterByUserRegion),
+    shareAcrossRegions: Boolean(row.shareAcrossRegions),
     fields: row.fields ?? [],
   }
 }
@@ -226,6 +236,7 @@ export async function updateEntityMeta(
       rowLevelReadAlsoIfSameRole?: boolean | null
       rowLevelReadAlsoIfSameTeam?: boolean | null
       rowLevelFilterByUserRegion?: boolean | null
+      shareAcrossRegions?: boolean | null
     }
   }>(UPDATE_ENTITY_META, { entity, input })
   const row = data.updateEntityMeta
@@ -249,5 +260,6 @@ export async function updateEntityMeta(
     rowLevelReadAlsoIfSameRole: Boolean(row.rowLevelReadAlsoIfSameRole),
     rowLevelReadAlsoIfSameTeam: Boolean(row.rowLevelReadAlsoIfSameTeam),
     rowLevelFilterByUserRegion: Boolean(row.rowLevelFilterByUserRegion),
+    shareAcrossRegions: Boolean(row.shareAcrossRegions),
   }
 }

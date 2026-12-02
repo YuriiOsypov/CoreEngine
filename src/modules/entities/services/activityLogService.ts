@@ -21,7 +21,14 @@ import {
   buildChoiceLabelMap,
   choiceValueLabel,
   formatDisplayValue,
+  relatedRecordFallbackLabel,
 } from '../utils/recordDisplay'
+import {
+  findM2MRelation,
+  isFieldM2M,
+  m2mJunctionFieldName,
+  m2mValueToOptions,
+} from '../utils/m2mSchema'
 import {
   fetchRelatedCollectionOptionById,
   getCachedCollectionFields,
@@ -68,6 +75,11 @@ export interface ActivityLogPage {
   fetched: number
 }
 
+interface M2MActivityRelation {
+  relatedCollection: string
+  junctionField: string
+}
+
 interface FieldDisplayContext {
   labels: Record<string, string>
   definitions: Map<string, FieldDefinition>
@@ -75,6 +87,8 @@ interface FieldDisplayContext {
   choiceLabels: Map<string, Map<string, string>>
   /** M2O field → related collection (Display Template labels). */
   m2oRelationFields: Map<string, string>
+  /** M2M alias → related collection + junction FK (Display Template labels). */
+  m2mRelationFields: Map<string, M2MActivityRelation>
   /** `${relatedCollection}:${id}` → display label */
   relationLabelCache: Map<string, string>
 }
@@ -178,6 +192,37 @@ function formatComplexDetail(value: unknown): string {
   }
 }
 
+function formatM2MActivityValue(
+  value: unknown,
+  meta: M2MActivityRelation,
+  context: FieldDisplayContext,
+  mode: 'preview' | 'detail',
+): string {
+  if (!Array.isArray(value) || value.length === 0) return '—'
+
+  const options = m2mValueToOptions(value, meta.junctionField)
+  if (!options.length) {
+    if (mode === 'preview') {
+      return formatDisplayValue(value, {
+        emptyValue: '—',
+        arrayDisplay: 'count-objects',
+      })
+    }
+    return formatComplexDetail(value)
+  }
+
+  const labels = options.map((option) => {
+    const cached = context.relationLabelCache.get(
+      relationLabelCacheKey(meta.relatedCollection, option.value),
+    )
+    if (cached) return cached
+    const fallback = String(option.label ?? '').trim()
+    return fallback || String(option.value)
+  })
+  const text = labels.join(', ')
+  return mode === 'preview' ? truncateDisplay(text) : text
+}
+
 function formatFieldValue(
   field: string,
   value: unknown,
@@ -195,6 +240,11 @@ function formatFieldValue(
       ? formatDateValue(value, format)
       : formatLocalizedDateTime(value)
     if (formatted) return mode === 'preview' ? truncateDisplay(formatted) : formatted
+  }
+
+  const m2mMeta = context.m2mRelationFields.get(field)
+  if (m2mMeta) {
+    return formatM2MActivityValue(value, m2mMeta, context, mode)
   }
 
   const relatedCollection = context.m2oRelationFields.get(field)
@@ -240,6 +290,10 @@ function formatFieldValue(
     if (Array.isArray(value)) {
       if (value.length === 0) return '—'
       if (value.some((item) => item && typeof item === 'object')) {
+        const junctionLabels = formatJunctionArrayLabels(value)
+        if (junctionLabels) {
+          return truncateDisplay(junctionLabels)
+        }
         return formatDisplayValue(value, {
           emptyValue: '—',
           arrayDisplay: 'count-objects',
@@ -272,6 +326,26 @@ function hasDisplayValue(value: unknown): boolean {
     return Object.keys(value as Record<string, unknown>).length > 0
   }
   return true
+}
+
+/** M2M/O2M junction rows → related display labels (e.g. Profile chips). */
+function formatJunctionArrayLabels(value: unknown[]): string | null {
+  const labels: string[] = []
+  for (const entry of value) {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return null
+    const record = entry as Record<string, unknown>
+    let label = relatedRecordFallbackLabel(record)
+    if (!label) {
+      for (const nested of Object.values(record)) {
+        if (!nested || typeof nested !== 'object' || Array.isArray(nested)) continue
+        label = relatedRecordFallbackLabel(nested)
+        if (label) break
+      }
+    }
+    if (!label) return null
+    labels.push(label)
+  }
+  return labels.length ? labels.join(', ') : null
 }
 
 function isHiddenDeltaField(field: string): boolean {
@@ -594,6 +668,7 @@ async function buildFieldDisplayContext(
   const definitions = new Map<string, FieldDefinition>()
   const choiceLabels = new Map<string, Map<string, string>>()
   const m2oRelationFields = new Map<string, string>()
+  const m2mRelationFields = new Map<string, M2MActivityRelation>()
 
   for (const relation of relations) {
     if (relation.collection !== collection || !relation.field) continue
@@ -608,6 +683,25 @@ async function buildFieldDisplayContext(
   // Sharing owner is always users; cover DBs before owner_id relation seed.
   if (!m2oRelationFields.has('owner_id')) {
     m2oRelationFields.set('owner_id', 'users')
+  }
+
+  for (const field of fields) {
+    if (!isFieldM2M(collection, field.field, fields, relations)) continue
+    const junctionField = m2mJunctionFieldName(
+      collection,
+      field.field,
+      relations,
+    )
+    if (!junctionField) continue
+    const relation = findM2MRelation(collection, field.field, relations)
+    const related = String(
+      relation?.related_collection || relation?.meta?.many_collection || '',
+    ).trim()
+    if (!related) continue
+    m2mRelationFields.set(field.field, {
+      relatedCollection: related,
+      junctionField,
+    })
   }
 
   await Promise.all(
@@ -632,6 +726,7 @@ async function buildFieldDisplayContext(
     definitions,
     choiceLabels,
     m2oRelationFields,
+    m2mRelationFields,
     relationLabelCache: new Map(),
   }
 }
@@ -640,19 +735,35 @@ async function populateRelationLabelCache(
   context: FieldDisplayContext,
   revisionIndex: Map<number, RevisionSnapshot>,
 ): Promise<void> {
-  if (context.m2oRelationFields.size === 0) return
+  if (
+    context.m2oRelationFields.size === 0 &&
+    context.m2mRelationFields.size === 0
+  ) {
+    return
+  }
 
   const idsByCollection = new Map<string, Set<string | number>>()
+  const addId = (relatedCollection: string, id: string | number) => {
+    let ids = idsByCollection.get(relatedCollection)
+    if (!ids) {
+      ids = new Set()
+      idsByCollection.set(relatedCollection, ids)
+    }
+    ids.add(id)
+  }
+
   for (const snapshot of revisionIndex.values()) {
     for (const [field, relatedCollection] of context.m2oRelationFields) {
       const id = relationRecordId(snapshot.data[field])
       if (id === null) continue
-      let ids = idsByCollection.get(relatedCollection)
-      if (!ids) {
-        ids = new Set()
-        idsByCollection.set(relatedCollection, ids)
+      addId(relatedCollection, id)
+    }
+    for (const [field, meta] of context.m2mRelationFields) {
+      const raw = snapshot.data[field]
+      if (!Array.isArray(raw)) continue
+      for (const option of m2mValueToOptions(raw, meta.junctionField)) {
+        addId(meta.relatedCollection, option.value)
       }
-      ids.add(id)
     }
   }
 

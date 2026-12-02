@@ -10,7 +10,7 @@ Product surface for operators and implementers. For security layers see [`securi
 | **Permissions** | Partial — layered BFF security (auth → object CRUD → field sensitivity → owner row security + read-share / Teams / region). Layouts/nav are UX only. No manual share / hierarchy. See [`security.md`](./security.md). |
 | **Owner transfer** | Change Owner on record pages (per row) with activity/revision audit; parent Change Owner **cascades** to `inheritOwnerFrom` children; Setup → Users **Transfer records** bulk-reassigns a leaver’s owner-secured rows (admin). Manual share still later. |
 | **Teams / peer groups** | **Partial** — Setup → Teams membership + entity flag **Also grant read if same team as owner** (peer read via `resolveReadPeerOwnerIds`). Same-role peer read remains. Update/delete stay owner-only. |
-| **Regions** | **Partial** — System `region_id` (Lookup → regions); stamp/filter from verified identity via **Setup → Users** (home region and/or audited **Access all regions**; not implied by Admin; fail closed). Upgrade migrate seeds **Default**, backfills legacy NULL rows/users, grants all-regions to platform admins ([`upgrading.md`](./upgrading.md#regions-teams--multi-site-upgrade)). No UI switcher yet (multi-region membership later). |
+| **Regions** | **Partial** — System `region_id` (Lookup → regions); stamp/filter from verified identity via **Setup → Users** (home region and/or audited **Access all regions**; not implied by Admin; fail closed). Objects can opt out via Setup → Entity parameters → **Share between regions** (retires `region_id`; document objects stay regionless). Upgrade migrate seeds **Default**, backfills legacy NULL rows/users, grants all-regions to platform admins ([`upgrading.md`](./upgrading.md#regions-teams--multi-site-upgrade)). User-menu Region updates the signed-in user’s profile home region (and All regions when allowed). No request header. Multi-region membership per user later. Region profile (Address, Logo, **Location** → catalog Location, Phone, Email, Note) edits on the layout-driven record page `/object/regions/:id` (seeded Block / Compact / Page layouts; editable in Object Manager → Regions); create / delete stay in **Setup → Regions** (admin only). ScheduleEngine booking locations are Regions’ assigned Locations (`app_regions.location`), not Location.`region_id`. |
 | **Authentication** | Partial — local JWT + optional **OIDC**. MFA on IdP. No SAML/SCIM. See [`oidc-sso.md`](./oidc-sso.md). |
 | **Version control** | Partial — domain packs in git (`platform:export-pack` / `apply-pack`). No in-app config revision UI. |
 | **Application builder** | Yes — Object Manager, Form / Record Page / list / tree designers, dashboards, role-scoped navigation, reports. |
@@ -42,6 +42,7 @@ Product surface for operators and implementers. For security layers see [`securi
 
 - Scheduler palette block: resources + events, day/week calendars, drag create/move, availability against `crm_schedule` slots.
 - **Setup → Schedule** — work-time templates and **Generate slots** (`generate_slots` job).
+- **Public booking (ScheduleEngine)** — optional self-hosted hub + `/api/v1/booking/*` connector; hub holds + email confirm. See [`booking-connector.md`](./booking-connector.md).
 
 ## Projects
 

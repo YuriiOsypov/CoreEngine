@@ -89,6 +89,9 @@ export interface CompactRecordRuntimeField {
   value: string
   /** Grid column span (1–12) from Compact Layout. */
   span?: number
+  /** When set with relatedId, value renders as a link to the related record. */
+  relatedCollection?: string
+  relatedId?: string | number
 }
 
 export interface CompactRecordRuntimeCount {
@@ -385,17 +388,15 @@ export async function fetchCompactRecordDetails(
     fields: requestFields,
   })
   const fields = await Promise.all(
-    schema.fields.map(async (field) => ({
-      id: field.id,
-      field: field.field,
-      label: await fetchTranslatedFieldLabel(collection, field.field, field.label),
-      value: await displayCompactFieldValue(
+    schema.fields.map(async (field) =>
+      buildCompactRuntimeField(
         collection,
+        id,
         field,
         record[field.field],
+        await fetchTranslatedFieldLabel(collection, field.field, field.label),
       ),
-      span: field.span,
-    })),
+    ),
   )
   const relatedCounts =
     options.includeRelatedCounts === false
@@ -439,17 +440,15 @@ export async function refreshCompactRuntimeFromRecord(
     runtime.fields.map((field) => [field.field, field.label] as const),
   )
   const fields = await Promise.all(
-    schema.fields.map(async (field) => ({
-      id: field.id,
-      field: field.field,
-      label: labelByField.get(field.field) ?? field.label,
-      value: await displayCompactFieldValue(
+    schema.fields.map(async (field) =>
+      buildCompactRuntimeField(
         runtime.collection,
+        runtime.id,
         field,
         record[field.field],
+        labelByField.get(field.field) ?? field.label,
       ),
-      span: field.span,
-    })),
+    ),
   )
 
   return {
@@ -571,6 +570,54 @@ function buildFlowActionPayload(
   }
 
   return payload
+}
+
+function isCompactSelfRecordLinkField(fieldName: string): boolean {
+  return DISPLAY_FIELD_CANDIDATES.some((candidate) => keysEqual(candidate, fieldName))
+}
+
+async function buildCompactRuntimeField(
+  collection: string,
+  recordId: string | number,
+  field: CompactRecordDetailsSchema['fields'][number],
+  rawValue: unknown,
+  label: string,
+): Promise<CompactRecordRuntimeField> {
+  // AutoComplete = M2O lookup. Skip M2M / files / scalar fields.
+  const m2oCollection =
+    field.component === 'AutoComplete'
+      ? String(field.relatedCollection || '').trim()
+      : ''
+  const m2oId =
+    m2oCollection && m2oCollection.toLowerCase() !== 'files'
+      ? extractRelationFieldId(rawValue)
+      : null
+  const canLinkM2O =
+    Boolean(m2oCollection) &&
+    m2oId !== null &&
+    m2oId !== ''
+
+  // Name / title / id (etc.) on this record → link to the current record itself.
+  const canLinkSelf =
+    !canLinkM2O &&
+    recordId !== null &&
+    recordId !== undefined &&
+    recordId !== '' &&
+    isCompactSelfRecordLinkField(field.field)
+
+  return {
+    id: field.id,
+    field: field.field,
+    label,
+    value: await displayCompactFieldValue(collection, field, rawValue),
+    span: field.span,
+    relatedCollection: canLinkM2O
+      ? m2oCollection
+      : canLinkSelf
+        ? collection
+        : undefined,
+    relatedId: canLinkM2O ? m2oId : canLinkSelf ? recordId : undefined,
+  }
 }
 
 async function displayCompactFieldValue(

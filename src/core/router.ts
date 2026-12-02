@@ -10,6 +10,7 @@ import {
   hasAuthSession,
   mustChangePasswordPending,
 } from '@/core/auth/session'
+import { guardObjectCollectionRoute } from '@/core/objectCollectionRoute'
 
 export const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
@@ -30,7 +31,7 @@ export const router = createRouter({
 })
 
 router.beforeEach((to) => {
-  if (!canUseBffAuth()) return true
+  if (!canUseBffAuth()) return guardObjectCollectionRoute(to)
   if (to.meta.public === true) return true
   if (!hasAuthSession()) {
     return {
@@ -44,7 +45,7 @@ router.beforeEach((to) => {
       query: { redirect: to.fullPath, changePassword: '1' },
     }
   }
-  return true
+  return guardObjectCollectionRoute(to)
 })
 
 router.onError((error) => {

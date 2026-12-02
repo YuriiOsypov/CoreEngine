@@ -63,6 +63,10 @@ const messages = {
     rolePreview: 'Перегляд як роль',
     rolePreviewActual: 'Моя роль ({role})',
     rolePreviewUnknownRole: 'Невідома',
+    regionContext: 'Регіон',
+    regionContextAll: 'Усі регіони',
+    regionContextPlaceholder: 'Оберіть регіон',
+    regionContextSaveError: 'Не вдалося оновити регіон.',
     sandboxBanner: 'Пісочниця. Зміни тут не потрапляють у production.',
     rolePreviewBanner:
       'Режим перегляду: макети, подання, доступ до обʼєктів, захист полів, Owner row security і Created By відповідають ролі "{role}" (як зразок користувача цієї ролі). Дії адміністратора в Setup лишаються від вашого облікового запису.',
@@ -961,7 +965,6 @@ const messages = {
       displayTemplatePlaceholder: 'Оберіть поля…',
       displayTemplateHint:
         'Використовується для заголовків записів і міток зв’язків. Порядок відповідає чіпам.',
-      hidden: 'Приховати в додатку',
       internal: 'Внутрішній',
       internalHint:
         'Внутрішні об’єкти приховані в списках вибору колекцій і в Object Manager, доки не увімкнено «Показувати внутрішні».',
@@ -1293,7 +1296,6 @@ const messages = {
     objects: {
       new: 'Нове',
       showInternal: 'Показувати внутрішні',
-      hidden: 'Прихований',
       columnAccountability: 'Відстеження активності',
       newObject: 'Новий об’єкт',
       objectLabel: 'Мітка об’єкта',
@@ -1977,6 +1979,8 @@ const messages = {
     noDefaultValue: 'Без значення за замовчуванням',
     childLookupPreview: 'Вибір дочірнього пошуку',
     childLookupValuePreview: 'Значення дочірнього пошуку',
+    m2mMultiSelectPreview: 'Багато-до-багатьох (мультивибір)',
+    m2mMultiSelectOf: 'Багато-до-багатьох · {collection}',
     addressPreview: 'Вулиця · Місто · Область · Індекс · Країна',
     jsonListPreview: 'JSON список (рядки)',
     jsonCodePreview: 'JSON (сирий)',

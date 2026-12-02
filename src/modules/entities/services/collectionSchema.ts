@@ -245,21 +245,16 @@ export interface UserCollectionOption {
   /** `all` | `activity` | null (do not track). */
   accountability: string | null
   internal: boolean
-  hidden: boolean
 }
 
 export async function listUserCollections(options?: {
   includeInternal?: boolean
-  includeHidden?: boolean
 }): Promise<UserCollectionOption[]> {
   const collections = await getCachedCollections()
   const includeInternal = options?.includeInternal === true
-  const includeHidden = options?.includeHidden === true
 
   const visibleCollections = collections.filter((c) => {
-    const internal = isInternalCollection(c)
-    if (internal) return includeInternal
-    if (c.meta?.hidden) return includeHidden
+    if (isInternalCollection(c)) return includeInternal
     return true
   })
 
@@ -280,7 +275,6 @@ export async function listUserCollections(options?: {
             : null,
         accountability,
         internal: isInternalCollection(c),
-        hidden: c.meta?.hidden === true,
       }
     }),
   )
@@ -889,7 +883,8 @@ function isBareNameDisplayTemplate(template: string | null | undefined): boolean
   return Boolean(template && /^\{\{\s*name\s*\}\}$/i.test(template.trim()))
 }
 
-async function resolveRelatedDisplayTemplate(
+/** Prefer entity Display Template over bare/missing field templates (CrmDataTable rule). */
+export async function resolveRelatedDisplayTemplate(
   relatedCollection: string,
   explicitTemplate?: string,
 ): Promise<string | undefined> {

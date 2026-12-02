@@ -309,7 +309,7 @@ watch(
 
 onMounted(() => {
   void load()
-  void listUserCollections({ includeInternal: true, includeHidden: true }).then((cols) => {
+  void listUserCollections({ includeInternal: true }).then((cols) => {
     entityOptions.value = cols.map((c) => ({
       label: `${c.label} (${c.value})`,
       value: c.value,

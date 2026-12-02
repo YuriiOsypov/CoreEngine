@@ -629,7 +629,15 @@ function planEnvelopeColumns(
   return actions
 }
 
-function planStandardIndexes(
+const REGION_COLUMN = 'region_id'
+
+/**
+ * Region-scoped tables (system `region_id`): scoped reads always filter
+ * `region_id = …`, so list sort and indexed business fields lead with it.
+ * FK columns stay single-column (joins / ON DELETE lookups carry no region);
+ * `(updated_at DESC)` stays for all-regions and system reads.
+ */
+export function planStandardIndexes(
   entityApiName: string,
   promoted: CrmPromotedField[],
   schema: string,
@@ -639,6 +647,9 @@ function planStandardIndexes(
 ): DdlAction[] {
   const relation = crmQualifiedTable({ schema, table }, entityApiName)
   const actions: DdlAction[] = []
+  const prefix = sanitizeIdentPart(entityApiName)
+  const regionScoped = promoted.some((field) => field.apiName === REGION_COLUMN)
+  const regionCol = quoteIdent(REGION_COLUMN)
   const pushIndex = (indexName: string, sql: string, message: string) => {
     if (existingIndexes?.has(indexName)) return
     actions.push({
@@ -649,28 +660,34 @@ function planStandardIndexes(
     })
   }
 
-  if (options?.hasStatusColumn) {
-    const statusIdx = `${sanitizeIdentPart(entityApiName)}_status_idx`
+  const pushEnvelopeIndex = (column: 'status' | 'is_deleted') => {
+    const idxName = regionScoped
+      ? `${prefix}_rgn_${column}_idx`
+      : `${prefix}_${column}_idx`
+    const cols = regionScoped ? `${regionCol}, ${column}` : column
     pushIndex(
-      statusIdx,
-      `CREATE INDEX IF NOT EXISTS ${quoteIdent(statusIdx)} ON ${relation} (status)`,
-      `Index ${statusIdx}`,
+      idxName,
+      `CREATE INDEX IF NOT EXISTS ${quoteIdent(idxName)} ON ${relation} (${cols})`,
+      `Index ${idxName}`,
     )
   }
-  if (options?.hasDeletedColumn) {
-    const deletedIdx = `${sanitizeIdentPart(entityApiName)}_is_deleted_idx`
-    pushIndex(
-      deletedIdx,
-      `CREATE INDEX IF NOT EXISTS ${quoteIdent(deletedIdx)} ON ${relation} (is_deleted)`,
-      `Index ${deletedIdx}`,
-    )
-  }
+  if (options?.hasStatusColumn) pushEnvelopeIndex('status')
+  if (options?.hasDeletedColumn) pushEnvelopeIndex('is_deleted')
   const updatedIdx = `${sanitizeIdentPart(entityApiName)}_updated_idx`
   pushIndex(
     updatedIdx,
     `CREATE INDEX IF NOT EXISTS ${quoteIdent(updatedIdx)} ON ${relation} (updated_at DESC)`,
     `Index ${updatedIdx}`,
   )
+  if (regionScoped) {
+    const regionUpdatedIdx = `${prefix}_rgn_updated_at_idx`
+    pushIndex(
+      regionUpdatedIdx,
+      `CREATE INDEX IF NOT EXISTS ${quoteIdent(regionUpdatedIdx)}
+       ON ${relation} (${regionCol}, updated_at DESC)`,
+      `Region index ${entityApiName}(region_id, updated_at DESC)`,
+    )
+  }
   const dataIdx = `${sanitizeIdentPart(entityApiName)}_data_gin_idx`
   pushIndex(
     dataIdx,
@@ -680,7 +697,18 @@ function planStandardIndexes(
 
   for (const field of promoted) {
     if (!field.needsBtreeIndex && !field.needsFkIndex) continue
-    const idxName = `${sanitizeIdentPart(entityApiName)}_${sanitizeIdentPart(field.apiName)}_idx`
+    if (regionScoped && field.apiName === REGION_COLUMN) continue
+    if (regionScoped && !field.needsFkIndex) {
+      const idxName = `${prefix}_rgn_${sanitizeIdentPart(field.apiName)}_idx`
+      pushIndex(
+        idxName,
+        `CREATE INDEX IF NOT EXISTS ${quoteIdent(idxName)}
+       ON ${relation} (${regionCol}, ${quoteIdent(field.apiName)})`,
+        `Region index ${entityApiName}(region_id, ${field.apiName})`,
+      )
+      continue
+    }
+    const idxName = `${prefix}_${sanitizeIdentPart(field.apiName)}_idx`
     pushIndex(
       idxName,
       `CREATE INDEX IF NOT EXISTS ${quoteIdent(idxName)}

@@ -6,6 +6,7 @@ import {
   isAutoCompleteField,
   isDataTableField,
   isFilesField,
+  isM2MMultiSelectField,
   isRegisteredCustomBlock,
   isRelationPickerField,
   isSchedulerField,
@@ -72,7 +73,11 @@ export function useRuntimeFieldMetadata(entity: () => string) {
         } else {
           delete runtimeFormula[field.field]
         }
-        if (isAutoCompleteField(field) || isRelationPickerField(field)) {
+        if (
+          isAutoCompleteField(field) ||
+          isRelationPickerField(field) ||
+          isM2MMultiSelectField(field)
+        ) {
           await onAutoComplete?.(field, metadata.template)
         }
       } catch (err) {

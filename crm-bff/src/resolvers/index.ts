@@ -3,6 +3,7 @@ import {
   createRecord,
   findManyRecords,
   findOneRecord,
+  findOneRecordAuditSnapshot,
   hardDeleteRecord,
   OPEN_AUTOMATIONS_APPLIED_KEY,
   restoreRecord,
@@ -11,6 +12,7 @@ import {
   updateRecord,
 } from '../adapters/recordsAdapter.js'
 import { SYSTEM_RECORD_ACCESS } from '../adapters/records/types.js'
+import { resolveCanonicalEntityApiName } from '../adapters/records/entityName.js'
 import { listRecordFiles } from '../adapters/filesAdapter.js'
 import { assertFileReadable, assertFilesReadable } from '../files/fileAccess.js'
 import { rateLimitConsume } from '../auth/rateLimit.js'
@@ -100,6 +102,7 @@ import {
   setAppUserPassword,
   updateAppRole,
   updateAppUser,
+  updateMyRegion,
 } from '../services/userAdminService.js'
 import { transferOwnedRecords } from '../services/ownerTransfer.js'
 import {
@@ -149,20 +152,27 @@ import {
   deleteAppRegion,
   listAppRegionsAdmin,
   updateAppRegion,
+  type CreateAppRegionInput,
+  type UpdateAppRegionInput,
 } from '../services/regionAdminService.js'
-import { listAvailableRegionIdsForMe } from '../auth/regionContext.js'
 import type { MeUser } from '../adapters/usersAdapter.js'
 import { clearCrmStorageCache } from '../schema/crmStorage.js'
 import {
   parseAccountability,
+  parseShareAcrossRegions,
   readDefaultFieldSensitivity,
   readInternal,
   readNote,
+  readShareAcrossRegions,
   resolveEntityAccountability,
   updateEntityMeta,
   type EntityAccountability,
 } from '../schema/entityMeta.js'
-import { createRegistryEntity, deleteRegistryEntity } from '../schema/entityRegistry.js'
+import {
+  createRegistryEntity,
+  deleteRegistryEntity,
+  isRegionlessFullProfileEntity,
+} from '../schema/entityRegistry.js'
 import { generateScheduleSlots as generateScheduleSlotsService } from '../schedule/generateSlots.js'
 import { SCHEDULE_SLOT_COLLECTION } from '../schedule/constants.js'
 import {
@@ -375,6 +385,9 @@ function mapEntityBase(row: Record<string, unknown>, language?: string | null) {
     rowLevelReadAlsoIfSameRole: readReadAlsoIfSameRole(backendConfig),
     rowLevelReadAlsoIfSameTeam: readReadAlsoIfSameTeam(backendConfig),
     rowLevelFilterByUserRegion: readFilterByUserRegion(backendConfig),
+    shareAcrossRegions:
+      readShareAcrossRegions(backendConfig) ||
+      isRegionlessFullProfileEntity(String(row.api_name)),
     internal: readInternal(backendConfig),
     __language: language ?? null,
     __apiName: String(row.api_name),
@@ -649,10 +662,13 @@ export const resolvers = {
       const params: unknown[] = []
       const filters: string[] = []
       if (args.entity) {
-        const entity = String(args.entity)
+        const rawEntity = String(args.entity)
         // Navigation / report-folder namespaces are not registry entities.
         const isMetaNamespace =
-          entity === 'crm_navigation' || entity === '_report_folder'
+          rawEntity === 'crm_navigation' || rawEntity === '_report_folder'
+        const entity = isMetaNamespace
+          ? rawEntity
+          : await resolveCanonicalEntityApiName(rawEntity)
         if (visible && !visible.has(entity) && !isMetaNamespace) return []
         params.push(entity)
         filters.push(`entity_api_name = $${params.length}`)
@@ -1048,17 +1064,9 @@ export const resolvers = {
       __: unknown,
       ctx: GraphQlAuthContext,
     ) => {
-      // All-regions users (and Setup) may list active regions for pickers.
-      const me = await requireAuthenticatedUser(ctx)
-      if (me.accessAllRegions) {
-        return (await listAppRegionsAdmin()).filter((region) => region.isActive)
-      }
-      const ids = await listAvailableRegionIdsForMe(me)
-      if (!ids.length) return []
-      const regions = await listAppRegionsAdmin()
-      return regions.filter(
-        (region) => region.isActive && ids.includes(region.id),
-      )
+      // Authenticated users may list active regions for home-region / create pickers.
+      await requireAuthenticatedUser(ctx)
+      return (await listAppRegionsAdmin()).filter((region) => region.isActive)
     },
 
     users: async (
@@ -1438,10 +1446,9 @@ export const resolvers = {
           audit: async () => {
             let after: Record<string, unknown> = created
             try {
-              after = await findOneRecord(
+              after = await findOneRecordAuditSnapshot(
                 args.entity,
                 recordId,
-                null,
                 SYSTEM_RECORD_ACCESS,
               )
             } catch {
@@ -1482,10 +1489,9 @@ export const resolvers = {
       const actorUserId = actorIdFromMe(me)
       let before: Record<string, unknown> | null = null
       try {
-        before = await findOneRecord(
+        before = await findOneRecordAuditSnapshot(
           args.entity,
           String(args.id),
-          null,
           SYSTEM_RECORD_ACCESS,
         )
       } catch {
@@ -1500,13 +1506,12 @@ export const resolvers = {
       )
       await auditAfterMutation({
         audit: async () => {
-          // Full system snapshot so Activity deltas are not FLS-/fields-sparse.
+          // Full physical row + shallow O2M/M2M/M2A links for Activity deltas.
           let after: Record<string, unknown> = updated
           try {
-            after = await findOneRecord(
+            after = await findOneRecordAuditSnapshot(
               args.entity,
               String(args.id),
-              null,
               SYSTEM_RECORD_ACCESS,
             )
           } catch {
@@ -1632,7 +1637,12 @@ export const resolvers = {
           })
         },
         compensate: async () => {
-          await restoreRecord(args.entity, String(args.id))
+          await restoreRecord(
+            args.entity,
+            String(args.id),
+            undefined,
+            SYSTEM_RECORD_ACCESS,
+          )
         },
       })
       return redactRecordForMe(me, args.entity, deleted)
@@ -1648,11 +1658,12 @@ export const resolvers = {
       const actorUserId = actorIdFromMe(me)
       let before: Record<string, unknown> | null = null
       try {
+        // Load with caller access so region scope applies (admin ≠ all-regions).
         before = await findOneRecord(
           args.entity,
           String(args.id),
           null,
-          SYSTEM_RECORD_ACCESS,
+          { me },
         )
       } catch {
         before = null
@@ -1669,7 +1680,7 @@ export const resolvers = {
           })
         },
         delete: async () => {
-          await hardDeleteRecord(args.entity, String(args.id))
+          await hardDeleteRecord(args.entity, String(args.id), { me })
         },
       })
       return true
@@ -1710,7 +1721,9 @@ export const resolvers = {
           'update',
         )
       }
-      const restored = await restoreRecord(args.entity, String(args.id))
+      const restored = await restoreRecord(args.entity, String(args.id), undefined, {
+        me,
+      })
       await auditAfterMutation({
         audit: async () => {
           await writeEntityAudit({
@@ -1905,6 +1918,7 @@ export const resolvers = {
           rowLevelReadAlsoIfSameRole?: boolean | null
           rowLevelReadAlsoIfSameTeam?: boolean | null
           rowLevelFilterByUserRegion?: boolean | null
+          shareAcrossRegions?: boolean | null
         }
       },
       ctx: GraphQlAuthContext,
@@ -1947,6 +1961,10 @@ export const resolvers = {
         input.rowLevelFilterByUserRegion === undefined
           ? undefined
           : parseFilterByUserRegion(input.rowLevelFilterByUserRegion)
+      const shareAcrossRegions =
+        input.shareAcrossRegions === undefined
+          ? undefined
+          : parseShareAcrossRegions(input.shareAcrossRegions)
 
       const beforeRows = await query(
         `SELECT * FROM public.entities WHERE api_name = $1 AND deleted_at IS NULL LIMIT 1`,
@@ -1970,6 +1988,7 @@ export const resolvers = {
         rowLevelReadAlsoIfSameRole: beforeMapped.rowLevelReadAlsoIfSameRole,
         rowLevelReadAlsoIfSameTeam: beforeMapped.rowLevelReadAlsoIfSameTeam,
         rowLevelFilterByUserRegion: beforeMapped.rowLevelFilterByUserRegion,
+        shareAcrossRegions: beforeMapped.shareAcrossRegions,
       }
 
       const after = {
@@ -1988,6 +2007,7 @@ export const resolvers = {
         rowLevelReadAlsoIfSameRole,
         rowLevelReadAlsoIfSameTeam,
         rowLevelFilterByUserRegion,
+        shareAcrossRegions,
       }
       await updateEntityMeta(entityApiName, after)
       clearCrmStorageCache()
@@ -2221,6 +2241,52 @@ export const resolvers = {
       return updated
     },
 
+    updateMyRegion: async (
+      _: unknown,
+      args: { regionId?: string | null },
+      ctx: GraphQlAuthContext,
+    ) => {
+      const me = await requireAuthenticatedUser(ctx, {
+        applyRolePreview: false,
+      })
+      const userId = typeof me.id === 'string' ? me.id.trim() : ''
+      if (!userId) throw new Error('Authentication required')
+
+      const allowAllRegions = Boolean(
+        me.accessAllRegions || me.adminAccess || me.roleAdminAccess,
+      )
+      const regionId =
+        args.regionId === undefined || args.regionId === null
+          ? null
+          : String(args.regionId).trim() || null
+
+      const updated = await updateMyRegion(userId, regionId, {
+        allowAllRegions,
+      })
+      await recordConfigAudit(me, {
+        action: 'UPDATE',
+        resourceType: 'user',
+        resourceKey: userId,
+        summary: regionId
+          ? `Updated own home region to ${regionId}`
+          : 'Updated own region access to all regions',
+        after: {
+          regionId: updated.regionId,
+          accessAllRegions: updated.accessAllRegions,
+        },
+      })
+
+      const next = await requireAuthenticatedUser(ctx, {
+        applyRolePreview: false,
+      })
+      return {
+        ...next,
+        accessAllRegions: Boolean(next.accessAllRegions),
+        currentRegionId: next.currentRegionId ?? null,
+        rolePreviewActorId: null,
+      }
+    },
+
     createAppTeam: async (
       _: unknown,
       args: { input: { name: string; isActive?: boolean | null } },
@@ -2296,7 +2362,7 @@ export const resolvers = {
 
     createAppRegion: async (
       _: unknown,
-      args: { input: { name: string; isActive?: boolean | null } },
+      args: { input: CreateAppRegionInput },
       ctx: GraphQlAuthContext,
     ) => {
       const me = await requireAdminAccess(ctx)
@@ -2315,7 +2381,7 @@ export const resolvers = {
       _: unknown,
       args: {
         id: string
-        input: { name?: string | null; isActive?: boolean | null }
+        input: UpdateAppRegionInput
       },
       ctx: GraphQlAuthContext,
     ) => {

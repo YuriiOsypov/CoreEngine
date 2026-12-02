@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { parseDefaultFieldSensitivity, readDefaultFieldSensitivity } from './entityMeta.js'
+import {
+  parseDefaultFieldSensitivity,
+  parseShareAcrossRegions,
+  readDefaultFieldSensitivity,
+  readShareAcrossRegions,
+} from './entityMeta.js'
 
 describe('defaultFieldSensitivity', () => {
   it('defaults to none when unset', () => {
@@ -13,5 +18,21 @@ describe('defaultFieldSensitivity', () => {
     expect(readDefaultFieldSensitivity({ defaultFieldSensitivity: 2 })).toBe(2)
     expect(readDefaultFieldSensitivity({ defaultFieldSensitivity: 9 })).toBe(2)
     expect(readDefaultFieldSensitivity({ defaultFieldSensitivity: -1 })).toBe(0)
+  })
+})
+
+describe('shareAcrossRegions', () => {
+  it('defaults to false when unset', () => {
+    expect(parseShareAcrossRegions(undefined)).toBe(false)
+    expect(parseShareAcrossRegions(null)).toBe(false)
+    expect(readShareAcrossRegions({})).toBe(false)
+  })
+
+  it('reads pack / Setup truthy values', () => {
+    expect(readShareAcrossRegions({ shareAcrossRegions: true })).toBe(true)
+    expect(readShareAcrossRegions({ share_across_regions: true })).toBe(true)
+    expect(parseShareAcrossRegions('true')).toBe(true)
+    expect(parseShareAcrossRegions(1)).toBe(true)
+    expect(parseShareAcrossRegions(false)).toBe(false)
   })
 })

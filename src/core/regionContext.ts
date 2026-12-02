@@ -6,7 +6,7 @@
 export const REGION_CONTEXT_STORAGE_KEY = 'crm_current_region'
 export const REGION_CONTEXT_LABEL_STORAGE_KEY = 'crm_current_region_label'
 
-/** @deprecated No client region header — kept only to clear legacy session keys. */
+/** Clear legacy session keys from the removed X-Region-Id switcher. */
 export function clearCurrentRegion(): void {
   if (typeof sessionStorage === 'undefined') return
   sessionStorage.removeItem(REGION_CONTEXT_STORAGE_KEY)

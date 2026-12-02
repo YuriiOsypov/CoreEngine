@@ -7,6 +7,7 @@ import {
 } from '../auth/localAuth.js'
 import { seedFullPermissionsForRole } from './rolePermissions.js'
 import { assertRegionExists } from './regionAdminService.js'
+import { listActiveRegionIds } from '../auth/regionContext.js'
 import { clearRowLevelSecurityCache } from './rowLevelSecurity.js'
 
 export interface AppRoleAdmin {
@@ -457,6 +458,80 @@ export async function updateAppUser(
   const users = await listAppUsersAdmin({ includeInactive: true })
   const updated = users.find((user) => user.id === userId)
   if (!updated) throw new Error(`User not found after update: ${userId}`)
+  return updated
+}
+
+/**
+ * Self-service home region update for the signed-in user profile.
+ * - Concrete regionId → sets region_id and clears access_all_regions.
+ * - null regionId → All regions; only when allowAllRegions (already had grant or admin).
+ */
+export async function updateMyRegion(
+  userId: string,
+  regionId: string | null,
+  options: { allowAllRegions: boolean },
+): Promise<AppUserAdmin> {
+  const id = String(userId || '').trim()
+  if (!id) throw new Error('User id is required')
+
+  const existing = await query<{
+    id: string
+    region_id: string | null
+    access_all_regions: boolean
+  }>(
+    `SELECT id::text AS id,
+            region_id::text AS region_id,
+            COALESCE(access_all_regions, false) AS access_all_regions
+     FROM public.app_users WHERE id = $1::uuid LIMIT 1`,
+    [id],
+  )
+  if (!existing[0]) throw new Error(`User not found: ${id}`)
+
+  const requested =
+    regionId === null || String(regionId).trim() === ''
+      ? null
+      : String(regionId).trim()
+
+  let nextAccessAll = false
+  let nextRegionId: string | null = requested
+  if (!requested) {
+    if (!options.allowAllRegions) {
+      throw new Error('Home region is required')
+    }
+    nextAccessAll = true
+    nextRegionId = null
+  } else {
+    await assertRegionExists(requested)
+    const activeIds = await listActiveRegionIds()
+    if (!activeIds.includes(requested)) {
+      throw new Error(`Region is not active: ${requested}`)
+    }
+    nextRegionId = requested
+  }
+
+  if (
+    existing[0].region_id === nextRegionId &&
+    Boolean(existing[0].access_all_regions) === nextAccessAll
+  ) {
+    const users = await listAppUsersAdmin({ includeInactive: true })
+    const current = users.find((user) => user.id === id)
+    if (!current) throw new Error(`User not found: ${id}`)
+    return current
+  }
+
+  await query(
+    `UPDATE public.app_users
+     SET region_id = $2::uuid,
+         access_all_regions = $3,
+         updated_at = now()
+     WHERE id = $1::uuid`,
+    [id, nextRegionId, nextAccessAll],
+  )
+  clearRowLevelSecurityCache()
+
+  const users = await listAppUsersAdmin({ includeInactive: true })
+  const updated = users.find((user) => user.id === id)
+  if (!updated) throw new Error(`User not found after update: ${id}`)
   return updated
 }
 

@@ -5,8 +5,22 @@
       "label": "Patient",
       "icon": "personal_injury",
       "group": "Clinic",
-      "displayTemplate": "{{name}}",
+      "displayTemplate": "{{last_name}} {{first_name}}",
       "fields": [
+        {
+          "apiName": "last_name",
+          "label": "Last name",
+          "type": "STRING",
+          "interface": "input",
+          "required": true
+        },
+        {
+          "apiName": "first_name",
+          "label": "First name",
+          "type": "STRING",
+          "interface": "input",
+          "required": true
+        },
         {
           "apiName": "date_of_birth",
           "label": "Date of birth",
@@ -28,6 +42,126 @@
       ]
     },
     {
+      "apiName": "profile",
+      "label": "Profile",
+      "icon": "category",
+      "group": "Clinic",
+      "displayTemplate": "{{name}}",
+      "fields": [
+        {
+          "apiName": "active",
+          "label": "Active",
+          "type": "BOOLEAN",
+          "interface": "boolean",
+          "options": { "default": true }
+        }
+      ]
+    },
+    {
+      "apiName": "location",
+      "label": "Location",
+      "icon": "place",
+      "group": "Clinic",
+      "displayTemplate": "{{name}}",
+      "fields": [
+        {
+          "apiName": "address",
+          "label": "Address",
+          "type": "STRING",
+          "interface": "input"
+        },
+        {
+          "apiName": "active",
+          "label": "Active",
+          "type": "BOOLEAN",
+          "interface": "boolean",
+          "options": { "default": true }
+        }
+      ]
+    },
+    {
+      "apiName": "service",
+      "label": "Service",
+      "icon": "medical_services",
+      "group": "Clinic",
+      "displayTemplate": "{{name}}",
+      "fields": [
+        {
+          "apiName": "profile_id",
+          "label": "Profile",
+          "type": "UUID",
+          "interface": "select-dropdown-m2o",
+          "relationKind": "M2O",
+          "relatedEntity": "profile",
+          "required": true,
+          "isIndexed": true,
+          "relationMeta": { "on_delete": "RESTRICT" }
+        },
+        {
+          "apiName": "location_id",
+          "label": "Location",
+          "type": "UUID",
+          "interface": "select-dropdown-m2o",
+          "relationKind": "M2O",
+          "relatedEntity": "location",
+          "isIndexed": true,
+          "relationMeta": { "on_delete": "SET NULL" }
+        },
+        {
+          "apiName": "duration_minutes",
+          "label": "Duration (minutes)",
+          "type": "INTEGER",
+          "interface": "input",
+          "required": true,
+          "options": { "default": 30 }
+        },
+        {
+          "apiName": "hold_minutes",
+          "label": "Hold TTL (minutes)",
+          "type": "INTEGER",
+          "interface": "input"
+        },
+        {
+          "apiName": "active",
+          "label": "Active",
+          "type": "BOOLEAN",
+          "interface": "boolean",
+          "options": { "default": true }
+        }
+      ]
+    },
+    {
+      "apiName": "practitioner_service",
+      "label": "Practitioner service",
+      "icon": "link",
+      "group": "Clinic",
+      "displayTemplate": "{{name}}",
+      "fields": [
+        {
+          "apiName": "practitioner_id",
+          "label": "Practitioner",
+          "type": "UUID",
+          "interface": "select-dropdown-m2o",
+          "relationKind": "M2O",
+          "relatedEntity": "practitioner",
+          "required": true,
+          "isIndexed": true,
+          "relationMeta": { "on_delete": "CASCADE" }
+        },
+        {
+          "apiName": "service_id",
+          "label": "Service",
+          "type": "UUID",
+          "interface": "select-dropdown-m2o",
+          "relationKind": "M2O",
+          "relatedEntity": "service",
+          "required": true,
+          "isIndexed": true,
+          "relationMeta": { "on_delete": "CASCADE" }
+        }
+      ]
+    },
+    {
       "apiName": "practitioner",
       "label": "Practitioner",
       "icon": "medical_services",
@@ -39,6 +173,16 @@
           "label": "Specialty",
           "type": "STRING",
           "interface": "input"
+        },
+        {
+          "apiName": "profile_id",
+          "label": "Profile",
+          "type": "UUID",
+          "interface": "select-dropdown-m2o",
+          "relationKind": "M2O",
+          "relatedEntity": "profile",
+          "isIndexed": true,
+          "relationMeta": { "on_delete": "SET NULL" }
         },
         {
           "apiName": "phone",
@@ -129,6 +273,47 @@
           "relationMeta": { "on_delete": "SET NULL" }
         },
         {
+          "apiName": "service_id",
+          "label": "Service",
+          "type": "UUID",
+          "interface": "select-dropdown-m2o",
+          "relationKind": "M2O",
+          "relatedEntity": "service",
+          "isIndexed": true,
+          "relationMeta": { "on_delete": "SET NULL" }
+        },
+        {
+          "apiName": "location_id",
+          "label": "Location",
+          "type": "UUID",
+          "interface": "select-dropdown-m2o",
+          "relationKind": "M2O",
+          "relatedEntity": "location",
+          "isIndexed": true,
+          "relationMeta": { "on_delete": "SET NULL" }
+        },
+        {
+          "apiName": "status",
+          "label": "Status",
+          "type": "STRING",
+          "interface": "select-dropdown",
+          "options": {
+            "choices": [
+              { "text": "Confirmed", "value": "confirmed" },
+              { "text": "Canceled", "value": "canceled" }
+            ],
+            "default": "confirmed"
+          }
+        },
+        {
+          "apiName": "booking_idempotency_key",
+          "label": "Booking idempotency key",
+          "type": "STRING",
+          "interface": "input",
+          "isIndexed": true,
+          "isUnique": true
+        },
+        {
           "apiName": "reminder_status",
           "label": "Reminder status",
           "type": "STRING",
@@ -141,6 +326,130 @@
               { "text": "Failed", "value": "failed" }
             ]
           }
+        }
+      ]
+    },
+    {
+      "apiName": "crm_schedule_template",
+      "label": "Schedule template",
+      "icon": "event_repeat",
+      "group": "Clinic",
+      "displayTemplate": "{{name}}",
+      "fields": [
+        {
+          "apiName": "provider",
+          "label": "Provider",
+          "type": "UUID",
+          "interface": "select-dropdown-m2o",
+          "required": true,
+          "relationKind": "M2O",
+          "relatedEntity": "practitioner",
+          "isIndexed": true,
+          "relationMeta": { "on_delete": "CASCADE" }
+        },
+        {
+          "apiName": "type",
+          "label": "Type",
+          "type": "STRING",
+          "interface": "select-dropdown",
+          "required": true,
+          "options": {
+            "choices": [
+              { "text": "Intake", "value": "intake" },
+              { "text": "Block", "value": "block" }
+            ],
+            "default": "intake"
+          }
+        },
+        {
+          "apiName": "date_start",
+          "label": "Valid from",
+          "type": "DATE",
+          "interface": "datetime",
+          "required": true
+        },
+        {
+          "apiName": "date_end",
+          "label": "Valid to",
+          "type": "DATE",
+          "interface": "datetime"
+        },
+        {
+          "apiName": "template",
+          "label": "Recurrence rule",
+          "type": "JSON",
+          "interface": "repeater"
+        },
+        {
+          "apiName": "note",
+          "label": "Note",
+          "type": "STRING",
+          "interface": "textarea"
+        }
+      ]
+    },
+    {
+      "apiName": "crm_schedule",
+      "label": "Schedule slot",
+      "icon": "calendar_month",
+      "group": "Clinic",
+      "displayTemplate": "{{name}}",
+      "fields": [
+        {
+          "apiName": "provider",
+          "label": "Provider",
+          "type": "UUID",
+          "interface": "select-dropdown-m2o",
+          "required": true,
+          "relationKind": "M2O",
+          "relatedEntity": "practitioner",
+          "isIndexed": true,
+          "relationMeta": { "on_delete": "CASCADE" }
+        },
+        {
+          "apiName": "type",
+          "label": "Type",
+          "type": "STRING",
+          "interface": "select-dropdown",
+          "required": true,
+          "options": {
+            "choices": [
+              { "text": "Intake", "value": "intake" },
+              { "text": "Block", "value": "block" }
+            ],
+            "default": "intake"
+          }
+        },
+        {
+          "apiName": "date_start",
+          "label": "Starts at",
+          "type": "DATETIME",
+          "interface": "datetime",
+          "required": true,
+          "isIndexed": true
+        },
+        {
+          "apiName": "date_end",
+          "label": "Ends at",
+          "type": "DATETIME",
+          "interface": "datetime",
+          "required": true
+        },
+        {
+          "apiName": "template",
+          "label": "Template",
+          "type": "UUID",
+          "interface": "select-dropdown-m2o",
+          "relationKind": "M2O",
+          "relatedEntity": "crm_schedule_template",
+          "isIndexed": true,
+          "relationMeta": { "on_delete": "SET NULL" }
+        },
+        {
+          "apiName": "note",
+          "label": "Note",
+          "type": "STRING",
+          "interface": "textarea"
         }
       ]
     }

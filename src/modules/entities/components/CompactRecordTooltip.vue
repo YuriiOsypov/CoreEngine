@@ -9,7 +9,10 @@ import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
 import { Dropdown as FloatingDropdown } from 'floating-vue'
 import type { CompactRecordDetailsRuntime } from '../services/recordDetails'
-import { tooltipRelatedListRoute } from '@/core/compactRecordRoutes'
+import {
+  fieldRelatedRecordRoute,
+  tooltipRelatedListRoute,
+} from '@/core/compactRecordRoutes'
 
 const props = withDefaults(
   defineProps<{
@@ -57,10 +60,24 @@ function fieldGridStyle(span?: number): Record<string, string> | undefined {
   return { gridColumn: `span ${resolved}` }
 }
 
+function fieldRecordLink(field: {
+  relatedCollection?: string | null
+  relatedId?: string | number | null
+}) {
+  if (!field.relatedCollection || field.relatedId == null || field.relatedId === '') {
+    return null
+  }
+  return fieldRelatedRecordRoute(
+    { relatedCollection: field.relatedCollection },
+    field.relatedId,
+  )
+}
+
 const panelFields = computed(() =>
   (props.runtime?.fields ?? []).map((field) => ({
     ...field,
     display: compactValueDisplay(field.value),
+    linkTo: fieldRecordLink(field),
   })),
 )
 
@@ -126,7 +143,18 @@ const isPanelLike = computed(
                 :triggers="['hover', 'focus']"
                 :popper-triggers="['hover']"
               >
-                <span class="compact-record__value-text compact-record__value-text--single-line">
+                <RouterLink
+                  v-if="field.linkTo"
+                  :to="field.linkTo"
+                  class="compact-record__m2o compact-record__value-text compact-record__value-text--single-line"
+                  @click.stop
+                >
+                  {{ field.display.preview }}…
+                </RouterLink>
+                <span
+                  v-else
+                  class="compact-record__value-text compact-record__value-text--single-line"
+                >
                   {{ field.display.preview }}…
                 </span>
                 <template #popper>
@@ -135,12 +163,25 @@ const isPanelLike = computed(
                   </div>
                 </template>
               </FloatingDropdown>
+              <RouterLink
+                v-else-if="field.linkTo"
+                :to="field.linkTo"
+                class="compact-record__m2o compact-record__value-text compact-record__value-text--single-line"
+                :title="field.value.length > 48 ? field.value : undefined"
+                @click.stop
+              >{{ field.display.preview }}</RouterLink>
               <span
                 v-else
                 class="compact-record__value-text compact-record__value-text--single-line"
                 :title="field.value.length > 48 ? field.value : undefined"
               >{{ field.display.preview }}</span>
             </template>
+            <RouterLink
+              v-else-if="field.linkTo"
+              :to="field.linkTo"
+              class="compact-record__m2o"
+              @click.stop
+            >{{ field.value }}</RouterLink>
             <template v-else>{{ field.value }}</template>
           </dd>
         </div>
@@ -205,6 +246,16 @@ const isPanelLike = computed(
 .compact-record--tooltip .compact-record__value {
   margin: 0;
   overflow-wrap: anywhere;
+}
+
+.compact-record__m2o {
+  color: var(--p-primary-color);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.compact-record__m2o:hover {
+  text-decoration: underline;
 }
 
 .compact-record--tooltip .compact-record__counts {

@@ -21,6 +21,7 @@ import {
   expandRecordWithChildren,
   findManyRecords,
   findOneRecord,
+  findOneRecordAuditSnapshot,
   hardDeleteRecord,
   softDeleteRecord,
   restoreRecord,
@@ -258,6 +259,8 @@ async function resolveRecordId(
 
 /**
  * Upsert key: body.id, or body[by] when ?by=<uniqueField>.
+ * Match uses region-scoped findMany (caller identity) — not SQL ON CONFLICT
+ * on uq_* indexes (those lead with region_id after Regions migrate).
  * Returns primary key when existing row found; null when create path.
  */
 async function resolveUpsertRecordId(
@@ -643,7 +646,11 @@ export async function registerRecordsRestApi(app: FastifyInstance): Promise<void
       const actorUserId = actorIdFromMe(me)
       let before: Record<string, unknown> | null = null
       try {
-        before = await findOneRecord(collection, id, null, SYSTEM_RECORD_ACCESS)
+        before = await findOneRecordAuditSnapshot(
+          collection,
+          id,
+          SYSTEM_RECORD_ACCESS,
+        )
       } catch {
         before = null
       }
@@ -655,7 +662,11 @@ export async function registerRecordsRestApi(app: FastifyInstance): Promise<void
         audit: async () => {
           let after: Record<string, unknown> = updated
           try {
-            after = await findOneRecord(collection, id, null, SYSTEM_RECORD_ACCESS)
+            after = await findOneRecordAuditSnapshot(
+              collection,
+              id,
+              SYSTEM_RECORD_ACCESS,
+            )
           } catch {
             after = updated
           }
@@ -712,7 +723,13 @@ export async function registerRecordsRestApi(app: FastifyInstance): Promise<void
       const id = await resolveRecordId(me, collection, key)
       let before: Record<string, unknown> | null = null
       try {
-        before = await findOneRecord(collection, id, null, SYSTEM_RECORD_ACCESS)
+        // Soft-deleted / audit snapshot: system load; hard path re-checks with { me }.
+        before = await findOneRecord(
+          collection,
+          id,
+          null,
+          hard ? { me } : SYSTEM_RECORD_ACCESS,
+        )
       } catch {
         before = null
       }
@@ -730,7 +747,7 @@ export async function registerRecordsRestApi(app: FastifyInstance): Promise<void
             })
           },
           delete: async () => {
-            await hardDeleteRecord(collection, id)
+            await hardDeleteRecord(collection, id, { me })
           },
         })
         return reply.send({ ok: true, hard: true })
@@ -752,7 +769,7 @@ export async function registerRecordsRestApi(app: FastifyInstance): Promise<void
           })
         },
         compensate: async () => {
-          await restoreRecord(collection, id)
+          await restoreRecord(collection, id, undefined, SYSTEM_RECORD_ACCESS)
         },
       })
       return reply.send(await redactRecordForMe(me, collection, deleted))

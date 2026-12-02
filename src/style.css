@@ -417,6 +417,16 @@ body {
   overflow-wrap: anywhere;
 }
 
+.crm-scheduler-bubble__field-link {
+  color: var(--p-primary-color);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.crm-scheduler-bubble__field-link:hover {
+  text-decoration: underline;
+}
+
 .crm-scheduler-bubble__counts {
   display: flex;
   flex-wrap: wrap;

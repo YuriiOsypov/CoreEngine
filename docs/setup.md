@@ -20,7 +20,7 @@ chmod +x ./scripts/install-minimal.sh
 ./scripts/install-minimal.sh --domain sales --with-ui
 ```
 
-**What `--domain sales` ships:** kernel + Documents pack (template objects; no sample templates) + Sales pack (CRM + catalog/pricing entities, roles, layouts) with demo records — accounts/contacts, opportunities + line items, item groups/items/price lists/item prices, a campaign + promotions, and a few messages. Kernel-only: `--domain none`. Other packs: `clinic`, `pricing`, `documents`.
+**What `--domain sales` ships:** kernel + Documents pack (template objects; no sample templates) + optional Sales vertical (catalog/pricing entities, roles, layouts) with demo records — accounts/contacts, opportunities + line items, item groups/items/price lists/item prices, a campaign + promotions, and a few messages. Prefer `--domain none` for a clean internal-tool start ([`build-your-app.md`](./build-your-app.md)). Other packs: `clinic`, `pricing`, `documents`.
 
 - BFF health: http://localhost:4000/health  
 - UI (if started): http://localhost:8080  

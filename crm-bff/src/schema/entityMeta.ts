@@ -66,6 +66,12 @@ export interface EntityMetaInput {
    * Pass false/null to clear. Omit to leave unchanged.
    */
   rowLevelFilterByUserRegion?: boolean | null | undefined
+  /**
+   * When true, object is shared across regions: no system `region_id`
+   * (no stamp/filter). Pass false/null to restore region scope.
+   * Omit to leave unchanged.
+   */
+  shareAcrossRegions?: boolean | null | undefined
 }
 
 export interface EntityMetaRow {
@@ -93,6 +99,11 @@ export interface EntityMetaRow {
   rowLevelReadAlsoIfSameTeam: boolean
   /** Restrict by user region_id (AND with owner/peer). */
   rowLevelFilterByUserRegion: boolean
+  /**
+   * Shared across regions — no system `region_id` stamp/filter.
+   * Hardcoded document objects also behave as shared regardless of flag.
+   */
+  shareAcrossRegions: boolean
   backendConfig: Record<string, unknown>
 }
 
@@ -132,6 +143,21 @@ export function readDefaultFieldSensitivity(
   return parseDefaultFieldSensitivity(config.defaultFieldSensitivity)
 }
 
+/** Setup / pack flag: omit system region_id (global / shared object). */
+export function parseShareAcrossRegions(raw: unknown): boolean {
+  return raw === true || raw === 'true' || raw === 1 || raw === '1'
+}
+
+export function readShareAcrossRegions(
+  config: Record<string, unknown>,
+): boolean {
+  return parseShareAcrossRegions(
+    config.shareAcrossRegions ??
+      config.share_across_regions ??
+      config.sharedAcrossRegions,
+  )
+}
+
 export async function loadEntityMeta(entityApiName: string): Promise<EntityMetaRow | null> {
   const rows = await query(
     `SELECT id, api_name, label, icon, display_template, hidden, singleton, backend_config
@@ -161,6 +187,7 @@ export async function loadEntityMeta(entityApiName: string): Promise<EntityMetaR
     rowLevelReadAlsoIfSameRole: readReadAlsoIfSameRole(backendConfig),
     rowLevelReadAlsoIfSameTeam: readReadAlsoIfSameTeam(backendConfig),
     rowLevelFilterByUserRegion: readFilterByUserRegion(backendConfig),
+    shareAcrossRegions: readShareAcrossRegions(backendConfig),
     backendConfig,
   }
 }
@@ -240,11 +267,17 @@ export async function updateEntityMeta(
       input.rowLevelFilterByUserRegion,
     )
   }
+  if (input.shareAcrossRegions !== undefined) {
+    configPatch.shareAcrossRegions = parseShareAcrossRegions(
+      input.shareAcrossRegions,
+    )
+  }
   if (input.internal !== undefined && input.internal !== null) {
     configPatch.internal = Boolean(input.internal)
   }
 
   const hasConfigPatch = Object.keys(configPatch).length > 0
+  const shareChanged = input.shareAcrossRegions !== undefined
 
   await query(
     `UPDATE public.entities
@@ -277,9 +310,21 @@ export async function updateEntityMeta(
     input.rowLevelReadAlsoIf !== undefined ||
     input.rowLevelReadAlsoIfSameRole !== undefined ||
     input.rowLevelReadAlsoIfSameTeam !== undefined ||
-    input.rowLevelFilterByUserRegion !== undefined
+    input.rowLevelFilterByUserRegion !== undefined ||
+    shareChanged
   ) {
     clearRowLevelSecurityCache()
+  }
+
+  if (shareChanged) {
+    // Dynamic import avoids entityMeta ↔ entityRegistry cycle at module load.
+    const { syncEntityRegionFieldForShareFlag } = await import(
+      './entityRegistry.js'
+    )
+    await syncEntityRegionFieldForShareFlag(
+      entityApiName,
+      parseShareAcrossRegions(input.shareAcrossRegions),
+    )
   }
 
   const updated = await loadEntityMeta(entityApiName)

@@ -33,6 +33,10 @@ import {
   saveEntityAutomations,
   type EntityRecordAutomation,
 } from '../crm-bff/src/schema/recordAutomations.ts'
+import {
+  applyUniqueIndexActions,
+  planUniqueIndexActions,
+} from '../crm-bff/src/schema/uniqueGroups.ts'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const repoRoot = resolve(__dirname, '..')
@@ -289,7 +293,7 @@ async function ensureLayout(layout: PackLayout): Promise<void> {
        LIMIT 1`,
       [settingId],
     )
-    const byId = mapped[0]?.id
+    const byId = mapped[0]?.id || !UUID_RE.test(settingId)
       ? mapped
       : await query<{ id: string }>(
           `SELECT id::text AS id FROM public.layout_settings WHERE id = $1::uuid LIMIT 1`,
@@ -612,6 +616,14 @@ for (const entity of packEntities) {
       allowSystem: true,
     })
     if (removed) console.log(`    retire field: ${apiName}.${fieldApi}`)
+  }
+
+  const uniqueActions = await planUniqueIndexActions(apiName)
+  if (uniqueActions.length) {
+    await applyUniqueIndexActions(uniqueActions)
+    for (const action of uniqueActions) {
+      console.log(`    ${action.type}: ${action.indexName}`)
+    }
   }
 
   if (entity.backendConfig?.automations?.length) {

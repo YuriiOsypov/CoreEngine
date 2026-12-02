@@ -580,8 +580,8 @@ onMounted(() => {
       :style="{ width: '32rem' }"
       :closable="!saving"
     >
-      <div class="flex flex-column gap-3">
-        <div class="flex flex-column gap-2">
+      <div class="flex flex-col gap-3">
+        <div class="flex flex-col gap-2">
           <label for="mcp-label">{{ t('setup.mcp.label', 'Label') }}</label>
           <InputText
             id="mcp-label"
@@ -590,7 +590,7 @@ onMounted(() => {
             :disabled="saving"
           />
         </div>
-        <div class="flex flex-column gap-2">
+        <div class="flex flex-col gap-2">
           <label>{{ t('setup.mcp.scopes', 'Scopes') }}</label>
           <MultiSelect
             v-model="form.scopes"
@@ -610,7 +610,7 @@ onMounted(() => {
             }}
           </small>
         </div>
-        <div class="flex flex-column gap-2">
+        <div class="flex flex-col gap-2">
           <label for="mcp-expiry">{{ t('setup.mcp.expiry', 'Expires in') }}</label>
           <Select
             id="mcp-expiry"

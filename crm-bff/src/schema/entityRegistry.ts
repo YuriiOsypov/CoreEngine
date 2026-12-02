@@ -17,6 +17,7 @@ import {
   applyUniqueIndexActions,
   planUniqueIndexActions,
 } from './uniqueGroups.js'
+import { readShareAcrossRegions } from './entityMeta.js'
 
 export interface RegistryEntityCreateInput {
   apiName: string
@@ -85,6 +86,36 @@ interface SystemFieldSeed {
 
 /** Schedule templates keep Status (published / draft / archived) for slot generation. */
 const SCHEDULE_TEMPLATE_API_NAME = 'crm_schedule_template'
+
+/**
+ * Full-profile objects that stay global: no system `region_id`.
+ * Documents are shared setup data, not region-scoped business rows.
+ * Other objects can opt in via `backend_config.shareAcrossRegions`.
+ */
+const REGIONLESS_FULL_PROFILE_ENTITIES = new Set([
+  'doc_template',
+  'doc_template_snapshot',
+  'doc_value',
+  'doc_value_set',
+])
+
+/** Document / hardcoded global objects — always regionless. */
+export function isRegionlessFullProfileEntity(apiName: string): boolean {
+  return REGIONLESS_FULL_PROFILE_ENTITIES.has(
+    String(apiName || '')
+      .trim()
+      .toLowerCase(),
+  )
+}
+
+/** True when system `region_id` must not be seeded for this object. */
+export function shouldOmitRegionSystemField(
+  apiName: string,
+  backendConfig?: Record<string, unknown> | null,
+): boolean {
+  if (isRegionlessFullProfileEntity(apiName)) return true
+  return readShareAcrossRegions(backendConfig ?? {})
+}
 
 const SYSTEM_FIELDS: SystemFieldSeed[] = [
   {
@@ -256,15 +287,20 @@ function booleanFieldOptions(defaultValue: boolean): Record<string, unknown> {
 function systemFieldsFor(
   apiName: string,
   profile: 'full' | 'junction',
+  options?: { omitRegion?: boolean },
 ): SystemFieldSeed[] {
   if (profile === 'junction') return JUNCTION_SYSTEM_FIELDS
-  if (apiName === SCHEDULE_TEMPLATE_API_NAME) {
-    return [
-      ...SYSTEM_FIELDS.filter((field) => field.apiName !== 'is_deleted'),
-      STATUS_FIELD,
-    ]
+  const fields =
+    apiName === SCHEDULE_TEMPLATE_API_NAME
+      ? [
+          ...SYSTEM_FIELDS.filter((field) => field.apiName !== 'is_deleted'),
+          STATUS_FIELD,
+        ]
+      : SYSTEM_FIELDS
+  if (options?.omitRegion) {
+    return fields.filter((field) => field.apiName !== 'region_id')
   }
-  return SYSTEM_FIELDS
+  return fields
 }
 
 function nameFieldOptions(): Record<string, unknown> {
@@ -449,7 +485,16 @@ async function seedSystemFields(
   apiName: string,
   profile: 'full' | 'junction' = 'full',
 ): Promise<void> {
-  const fields = systemFieldsFor(apiName, profile)
+  const configRows = await query<{ backend_config: unknown }>(
+    `SELECT backend_config
+     FROM public.entities
+     WHERE id = $1::uuid
+     LIMIT 1`,
+    [entityId],
+  )
+  const backendConfig = asObject(configRows[0]?.backend_config)
+  const omitRegion = shouldOmitRegionSystemField(apiName, backendConfig)
+  const fields = systemFieldsFor(apiName, profile, { omitRegion })
   const manualName = MANUAL_NAME_ENTITIES.has(apiName)
   for (const field of fields) {
     const options =
@@ -547,8 +592,105 @@ async function seedSystemFields(
 
   if (profile === 'full') {
     await ensureAuditUserLookupRelations(entityId)
-    await ensureRegionLookupRelations(entityId)
+    if (omitRegion) {
+      await query(
+        `DELETE FROM public.fields
+         WHERE entity_id = $1::uuid AND api_name = 'region_id'`,
+        [entityId],
+      )
+    } else {
+      await ensureRegionLookupRelations(entityId)
+    }
   }
+}
+
+/**
+ * Align system `region_id` with Setup → Share between regions.
+ * Does not DROP the physical column (data safety); unique indexes are rebuilt.
+ */
+export async function syncEntityRegionFieldForShareFlag(
+  entityApiName: string,
+  shareAcrossRegions: boolean,
+): Promise<void> {
+  const apiName = String(entityApiName || '')
+    .trim()
+    .toLowerCase()
+  if (!apiName) return
+
+  if (isRegionlessFullProfileEntity(apiName) && !shareAcrossRegions) {
+    throw new Error(
+      `Object "${apiName}" is always shared across regions (no region_id)`,
+    )
+  }
+
+  const rows = await query<{ id: string; backend_config: unknown }>(
+    `SELECT id::text AS id, backend_config
+     FROM public.entities
+     WHERE api_name = $1 AND deleted_at IS NULL
+     LIMIT 1`,
+    [apiName],
+  )
+  const entity = rows[0]
+  if (!entity) throw new Error(`Entity not found: ${apiName}`)
+
+  const omitRegion =
+    shareAcrossRegions || isRegionlessFullProfileEntity(apiName)
+
+  if (omitRegion) {
+    await query(
+      `DELETE FROM public.fields
+       WHERE entity_id = $1::uuid AND api_name = 'region_id'`,
+      [entity.id],
+    )
+  } else {
+    const regionField = SYSTEM_FIELDS.find((f) => f.apiName === 'region_id')
+    if (regionField) {
+      await query(
+        `INSERT INTO public.fields (
+           entity_id, api_name, label, field_type, interface,
+           options, display_options, required, readonly, hidden, sort,
+           is_system, is_unique, is_indexed
+         ) VALUES (
+           $1::uuid, $2, $3, $4, $5,
+           '{}'::jsonb, '{}'::jsonb, false, $6, $7, $8,
+           true, false, $9
+         )
+         ON CONFLICT (entity_id, api_name) DO NOTHING`,
+        [
+          entity.id,
+          regionField.apiName,
+          regionField.label,
+          regionField.fieldType,
+          regionField.interface,
+          regionField.readonly,
+          regionField.hidden,
+          regionField.sort,
+          Boolean(regionField.isIndexed),
+        ],
+      )
+    }
+    await ensureRegionLookupRelations(entity.id)
+    const ddl = await planEntityDdlSync(apiName, {
+      includeFk: false,
+      includeBackfill: false,
+    })
+    if (ddl.length) await applyDdlActions(ddl)
+  }
+
+  const unique = await planUniqueIndexActions(apiName)
+  if (unique.length) await applyUniqueIndexActions(unique)
+
+  await query(
+    `UPDATE public.entities
+     SET sync_version = sync_version + 1,
+         updated_at = now()
+     WHERE id = $1::uuid`,
+    [entity.id],
+  )
+
+  clearCrmStorageCache()
+  clearComputedFieldMetaCache()
+  clearRecordRelationsCache()
 }
 
 /**

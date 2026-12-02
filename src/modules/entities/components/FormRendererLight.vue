@@ -18,7 +18,11 @@ import DocEngineField from '@/modules/documents/components/DocEngineField.vue'
 import SystemInfoBlock from '@/modules/entities/components/SystemInfoBlock.vue'
 import RelatedListFieldHost from '@/modules/entities/components/RelatedListFieldHost.vue'
 import { isBlockLayoutRelatedListField } from '@/modules/config/utils/recordPageRelatedList'
-import type { EntityLayoutSchema, LayoutFieldMetadata } from '@/interfaces'
+import type {
+  EntityLayoutSchema,
+  LayoutFieldMetadata,
+  RelationDefinition,
+} from '@/interfaces'
 import { isSystemAuditLayoutField, isSystemInfoEnabled } from '@/core/layoutFieldRules'
 import { useFieldLabels } from '@/core/useFieldLabels'
 import { useCompactTooltip } from '@/core/useCompactTooltip'
@@ -38,6 +42,7 @@ import {
   isTextareaField,
   isJsonCodeField,
   isJsonListField,
+  isM2MMultiSelectField,
   isSensitivityMatrixField,
   isRepeaterField,
   isActivityLogField,
@@ -50,6 +55,11 @@ import {
   treeTableSummary,
   sectionLabel,
 } from '@/core/fieldHelpers'
+import { getCachedRelations } from '@/modules/entities/services/collectionSchema'
+import {
+  formatM2MDisplayValue,
+  m2mJunctionFieldName,
+} from '@/modules/entities/utils/m2mSchema'
 import { resolveCustomBlockRender } from '@/core/customBlocks/registry'
 import { formatAddressMultiline } from '@/core/addressField'
 import {
@@ -159,6 +169,53 @@ const visibleFields = computed(() =>
     [],
   ),
 )
+
+/** Junction FK field name per M2M layout field (related side). */
+const m2mJunctionByField = ref<Record<string, string | null>>({})
+
+watch(
+  () =>
+    [
+      layoutSchema.value.entity,
+      visibleFields.value
+        .filter(isM2MMultiSelectField)
+        .map((field) => field.field)
+        .join('\0'),
+    ] as const,
+  ([entity, fieldKey]) => {
+    if (!entity || !fieldKey) {
+      m2mJunctionByField.value = {}
+      return
+    }
+    void hydrateM2MJunctionFields(entity)
+  },
+  { immediate: true },
+)
+
+async function hydrateM2MJunctionFields(entity: string): Promise<void> {
+  const m2mFields = visibleFields.value.filter(isM2MMultiSelectField)
+  if (!m2mFields.length) {
+    m2mJunctionByField.value = {}
+    return
+  }
+  try {
+    const relations = (await getCachedRelations()) as RelationDefinition[]
+    const next: Record<string, string | null> = {}
+    for (const field of m2mFields) {
+      next[field.field] = m2mJunctionFieldName(entity, field.field, relations)
+    }
+    m2mJunctionByField.value = next
+  } catch {
+    m2mJunctionByField.value = {}
+  }
+}
+
+function m2mDisplayValue(field: LayoutFieldMetadata): string {
+  return formatM2MDisplayValue(
+    props.modelValue[field.field],
+    m2mJunctionByField.value[field.field] ?? null,
+  )
+}
 
 const showSystemInfo = computed(
   () => !props.embedded && isSystemInfoEnabled(layoutSchema.value),
@@ -374,6 +431,21 @@ watch(
                   :readonly="true"
                   :active="!groupCollapsed[group.id]"
                 />
+              </template>
+
+              <template v-else-if="isM2MMultiSelectField(field)">
+                <div
+                  class="text-ink-muted text-xs font-medium leading-tight"
+                  :class="{ 'md:w-[7.5rem] md:shrink-0 md:grow-0': isGroupInlineLabels(group) }"
+                >{{ fieldLabels.getLabel(field) }}</div>
+                <div
+                  class="layout-field__value min-w-0 break-words text-ink text-[0.95rem] leading-[1.35]"
+                  :class="{
+                    'min-h-[2.35rem] border border-line rounded-md bg-canvas px-[0.65rem] py-[0.55rem]':
+                      !embedded && !isGroupInlineLabels(group),
+                    'flex-1 w-full min-w-0 py-0.5': embedded || isGroupInlineLabels(group),
+                  }"
+                >{{ m2mDisplayValue(field) }}</div>
               </template>
 
               <template v-else-if="isRepeaterField(field)">

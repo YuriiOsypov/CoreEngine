@@ -135,6 +135,16 @@ export function uniqueIndexName(entityApiName: string, group: EntityUniqueGroup)
   return `uq_${sanitizeIndexPart(entityApiName)}_${sanitizeIndexPart(group.name)}`
 }
 
+/** Column list for a unique index, including a leading region_id when the entity is region-scoped. */
+export function uniqueIndexColumns(
+  group: EntityUniqueGroup,
+  includeRegionId?: boolean,
+): string[] {
+  const cols = group.fields.filter((field) => /^[a-zA-Z_][a-zA-Z0-9_]*$/.test(field))
+  if (includeRegionId && !cols.includes('region_id')) return ['region_id', ...cols]
+  return cols
+}
+
 /** Build CREATE UNIQUE INDEX SQL for a typed CRM table (partial: non-archived). */
 export function buildUniqueIndexSql(
   entityApiName: string,
@@ -147,12 +157,8 @@ export function buildUniqueIndexSql(
     includeRegionId?: boolean
   },
 ): string | null {
-  const cols = group.fields.filter((f) => /^[a-zA-Z_][a-zA-Z0-9_]*$/.test(f))
-  if (!cols.length) return null
-  const withRegion =
-    options?.includeRegionId && !cols.includes('region_id')
-      ? ['region_id', ...cols]
-      : cols
+  const withRegion = uniqueIndexColumns(group, options?.includeRegionId)
+  if (!withRegion.length) return null
   const relation = crmQualifiedTable({ schema, table }, entityApiName)
   const idx = quoteIdent(uniqueIndexName(entityApiName, group))
   const colSql = withRegion.map((c) => quoteIdent(c)).join(', ')
@@ -168,6 +174,39 @@ export function buildUniqueIndexSql(
         : ''
   return `CREATE UNIQUE INDEX IF NOT EXISTS ${idx}
     ON ${relation} (${colSql})${nullsClause}${statusPredicate}`
+}
+
+function parsePgTextArray(value: string[] | string | null): string[] {
+  if (Array.isArray(value)) return value
+  if (typeof value !== 'string' || value === '{}' || value === '') return []
+  const body = value.startsWith('{') ? value.slice(1, -1) : value
+  if (!body) return []
+  return body.split(',').map((part) => part.replace(/^"|"$/g, ''))
+}
+
+async function listExistingUniqueIndexColumns(
+  schema: string,
+  table: string,
+): Promise<Map<string, string[]>> {
+  const rows = await query<{ indexname: string; cols: string[] | null }>(
+    `SELECT i.relname AS indexname,
+            array_agg(a.attname ORDER BY k.ord) AS cols
+     FROM pg_index x
+     JOIN pg_class i ON i.oid = x.indexrelid
+     JOIN pg_class t ON t.oid = x.indrelid
+     JOIN pg_namespace n ON n.oid = t.relnamespace
+     JOIN LATERAL unnest(x.indkey) WITH ORDINALITY AS k(attnum, ord) ON true
+     JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = k.attnum
+     WHERE n.nspname = $1
+       AND t.relname = $2
+       AND i.relname LIKE 'uq_%'
+       AND k.attnum > 0
+     GROUP BY i.relname`,
+    [schema, table],
+  )
+  return new Map(
+    rows.map((row) => [row.indexname, parsePgTextArray(row.cols)]),
+  )
 }
 
 export async function listExistingUniqueIndexNames(
@@ -248,6 +287,7 @@ export async function planUniqueIndexActions(
   }
 
   const existing = await listExistingUniqueIndexNames(entityApiName, schema)
+  const existingColumns = await listExistingUniqueIndexColumns(schema, table)
   const actions: UniqueIndexAction[] = []
 
   for (const indexName of existing) {
@@ -261,7 +301,17 @@ export async function planUniqueIndexActions(
   }
 
   for (const [indexName, { group, sql }] of desired) {
-    if (existing.includes(indexName)) continue
+    const wanted = uniqueIndexColumns(group, includeRegionId).join(',')
+    const current = existingColumns.get(indexName)
+    if (current && current.join(',') === wanted) continue
+    if (current) {
+      actions.push({
+        type: 'DROP_UNIQUE_INDEX',
+        entityApiName,
+        indexName,
+        sql: `DROP INDEX IF EXISTS ${quoteIdent(schema)}.${quoteIdent(indexName)}`,
+      })
+    }
     actions.push({
       type: 'CREATE_UNIQUE_INDEX',
       entityApiName,

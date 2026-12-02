@@ -1,6 +1,8 @@
 # Vertical domain packs
 
-CoreEngine is a **multipurpose schema-driven platform**. Domain packs are optional starter configurations — not the product identity. They ship git-versioned registry seed so the same lightweight kernel adapts to different industries without forking the Vue / GraphQL codebase.
+CoreEngine is a **schema-driven, backend-agnostic platform for internal tools and ops apps**. Domain packs are optional starter configurations — not the product identity (the **Sales** pack is one vertical example, not a CRM product claim). They ship git-versioned registry seed so the same lightweight kernel adapts to different industries without forking the Vue / GraphQL codebase.
+
+First app without a vertical pack: [`build-your-app.md`](./build-your-app.md).
 
 A pack is additive registry seed data under [`supabase/domains/<id>/`](../supabase/domains/): entities, roles, layouts, navigation, optional seed records, and related n8n / Connection keys. Business tables are created in `crm_schema` by DDL sync when objects are applied — vertical vocabulary stays out of the kernel SQL in `supabase/migrations/`.
 

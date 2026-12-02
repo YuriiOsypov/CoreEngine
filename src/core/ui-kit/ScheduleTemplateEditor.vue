@@ -10,7 +10,7 @@ import { useTranslation } from '@/core/translation'
 import { formatScheduleRuleSummary, readScheduleRule } from '@/core/scheduleRuleDisplay'
 import type { ScheduleRule, ScheduleRuleFrequency, ScheduleWeekParity } from '@/interfaces'
 
-withDefaults(
+const props = withDefaults(
   defineProps<{
     readonly?: boolean
     disabled?: boolean
@@ -25,6 +25,7 @@ const modelValue = defineModel<unknown>({ default: () => null })
 
 const { t } = useTranslation()
 const rule = ref<ScheduleRule>(defaultRule())
+const hasStoredRule = ref(false)
 let isInternalUpdate = false
 
 const frequencyOptions = computed<Array<{ label: string; value: ScheduleRuleFrequency }>>(
@@ -91,23 +92,36 @@ function toOutput(value: ScheduleRule): ScheduleRule {
 }
 
 watch(
-  modelValue,
-  (value) => {
+  [modelValue, () => props.readonly],
+  ([value]) => {
     if (isInternalUpdate) {
       isInternalUpdate = false
       return
     }
     const parsed = readRule(value)
-    if (parsed) {
+    if (parsed && hasUsableRule(parsed)) {
+      hasStoredRule.value = true
       rule.value = parsed
-    } else {
-      // New / empty record: seed a usable default and persist it.
-      rule.value = defaultRule()
+      return
+    }
+    hasStoredRule.value = false
+    rule.value = defaultRule()
+    // Only seed into the form model while editing. Readonly must not pretend
+    // an empty `template` JSON already has Mon–Fri 09:00–17:00.
+    if (!props.readonly) {
       emit(rule.value)
     }
   },
   { immediate: true, deep: true },
 )
+
+function hasUsableRule(value: ScheduleRule): boolean {
+  if (!value.startTime || !value.endTime) return false
+  if (value.frequency === 'monthly') {
+    return (value.daysOfMonth ?? []).length > 0
+  }
+  return (value.daysOfWeek ?? []).length > 0
+}
 
 function emit(next: ScheduleRule): void {
   isInternalUpdate = true
@@ -143,7 +157,11 @@ function dateToTime(value: unknown): string {
   return `${String(value.getHours()).padStart(2, '0')}:${String(value.getMinutes()).padStart(2, '0')}`
 }
 
-const summary = computed(() => formatScheduleRuleSummary(toOutput(rule.value)))
+const summary = computed(() =>
+  hasStoredRule.value
+    ? formatScheduleRuleSummary(toOutput(rule.value))
+    : formatScheduleRuleSummary(modelValue.value),
+)
 </script>
 
 <template>
@@ -151,7 +169,7 @@ const summary = computed(() => formatScheduleRuleSummary(toOutput(rule.value)))
     v-if="readonly"
     class="border border-surface-200 rounded-lg bg-surface-50 px-3 py-2 text-sm text-surface-800"
   >
-    {{ summary }}
+    {{ hasStoredRule ? summary : t('schedule.ruleEmpty', 'No recurrence rule saved') }}
   </div>
 
   <div v-else class="flex flex-col gap-3">

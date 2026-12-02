@@ -10,6 +10,10 @@ Minimum Clinic app configuration on top of the CoreEngine platform kernel.
 | `practitioner` | Clinicians |
 | `visit` | Clinical visits |
 | `appointment` | Scheduled appointments |
+| `crm_schedule_template` | Practitioner work-time templates (intake / block recurrence rule) |
+| `crm_schedule` | Generated work-time slots per practitioner |
+
+Scheduler layouts: **Appointments scheduler** (practitioner columns; booking limited to intake slots) and **Work schedule** (slots timeline). Generate slots from Setup → Schedule or the Schedule templates list.
 
 Roles: **Clinician**, **Reception** (full CRUD on pack entities). Administrator comes from the kernel.
 

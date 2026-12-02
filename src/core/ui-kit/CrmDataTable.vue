@@ -2631,9 +2631,11 @@ function canShowM2OTooltip(
 
 function canLinkM2OCell(column: CrmDataTableColumn, value: unknown): boolean {
   if (!props.recordLinksEnabled) return false
+  // Arrays (e.g. mis-classified M2M) are never single-record M2O links.
+  if (Array.isArray(value) || Array.isArray(m2oCellValue(value)?.id)) return false
   const cell = m2oCellValue(value)
   const id = cell?.id ?? m2oId(value)
-  if (id !== null) {
+  if (id !== null && id !== undefined && id !== '') {
     const relatedCollection =
       column.relatedCollection?.trim() || cell?.relatedCollection?.trim() || ''
     if (relatedCollection) {

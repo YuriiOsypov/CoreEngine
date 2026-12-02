@@ -30,5 +30,6 @@ Community support only — **no paid SLA** and no dedicated support desk. Produc
 ## Out of scope for “support”
 
 - Building or hosting a customer’s production environment
-- Guaranteeing parity with Salesforce / NocoBase / Twenty feature checklists
+- Guaranteeing parity with NocoBase / Retool / Frappe / Appsmith (or CRM) feature checklists
+- Claiming identical owner/region ACL on every optional record backend (primary path is Supabase/Postgres — see [README](README.md#backend-support))
 - Sharing hierarchies, SAML/SCIM, or in-product AI agents (scope: [README](README.md))

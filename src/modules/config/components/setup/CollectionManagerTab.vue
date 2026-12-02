@@ -96,7 +96,6 @@ async function loadCollections(opts?: { refresh?: boolean }): Promise<void> {
     if (refresh) clearMetadataCache()
     collections.value = await listUserCollections({
       includeInternal: showInternal.value,
-      includeHidden: true,
     })
     if (collections.value.length === 0) {
       error.value = t('builder.noUserCollections', 'No user collections found in the registry.')
@@ -347,21 +346,6 @@ watch(
       >
         <template #body="{ data }">
           {{ accountabilityLabel(data.accountability) }}
-        </template>
-      </Column>
-      <Column
-        field="hidden"
-        :header="t('setup.entityParameters.hidden', 'Hide within the App')"
-        sortable
-        style="width: 8rem"
-        header-style="width: 8rem"
-      >
-        <template #body="{ data }">
-          <i
-            v-if="data.hidden"
-            class="pi pi-check"
-            aria-hidden="true"
-          />
         </template>
       </Column>
       <Column

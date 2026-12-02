@@ -185,6 +185,9 @@ async function applyEntityMeta(
     ...(backend.rowLevelReadAlsoIfSameRole !== undefined
       ? { rowLevelReadAlsoIfSameRole: Boolean(backend.rowLevelReadAlsoIfSameRole) }
       : {}),
+    ...(backend.shareAcrossRegions !== undefined
+      ? { shareAcrossRegions: Boolean(backend.shareAcrossRegions) }
+      : {}),
   }
   if (create) {
     await createRegistryEntity(
@@ -201,7 +204,15 @@ async function applyEntityMeta(
       { applyDdl: true },
     )
   }
-  if (!create || backend.rowLevelSecurity !== undefined) {
+  if (
+    !create ||
+    backend.rowLevelSecurity !== undefined ||
+    backend.shareAcrossRegions !== undefined ||
+    backend.defaultFieldSensitivity !== undefined ||
+    backend.inheritOwnerFrom !== undefined ||
+    backend.rowLevelReadAlsoIf !== undefined ||
+    backend.rowLevelReadAlsoIfSameRole !== undefined
+  ) {
     await updateEntityMeta(apiName, meta)
   }
   if (entity.group != null) {

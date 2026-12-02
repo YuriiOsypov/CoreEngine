@@ -50,6 +50,32 @@
                 }
               }
             ]
+          },
+          {
+            "id": "navitem_clinic_schedule",
+            "type": "folder",
+            "label": "Schedule",
+            "collapsed": false,
+            "children": [
+              {
+                "id": "navitem_clinic_schedule_slots",
+                "type": "link",
+                "label": "Work schedule",
+                "target": {
+                  "kind": "object",
+                  "collection": "crm_schedule"
+                }
+              },
+              {
+                "id": "navitem_clinic_schedule_templates",
+                "type": "link",
+                "label": "Schedule templates",
+                "target": {
+                  "kind": "object",
+                  "collection": "crm_schedule_template"
+                }
+              }
+            ]
           }
         ]
       }
@@ -101,6 +127,15 @@
                 "target": {
                   "kind": "object",
                   "collection": "appointment"
+                }
+              },
+              {
+                "id": "navitem_clinic_schedule_c",
+                "type": "link",
+                "label": "Work schedule",
+                "target": {
+                  "kind": "object",
+                  "collection": "crm_schedule"
                 }
               }
             ]

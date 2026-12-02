@@ -1,6 +1,6 @@
 # CRM GraphQL BFF
 
-GraphQL + HTTP API over the Supabase registry / `crm_schema` entity tables. Live records path is Supabase, PLATFORM, Hasura, or Directus GraphQL (`DIRECTUS_RUNTIME=off`).
+GraphQL + HTTP API over the Supabase registry / `crm_schema` entity tables. **Primary** live-records path: Supabase / PLATFORM. Optional Hasura or Directus GraphQL adapters (`DIRECTUS_RUNTIME=off`) — Directus related-row owner filters fail closed; see root [README backend support](../README.md#backend-support).
 
 ## Run
 

@@ -1,7 +1,7 @@
 {
   "id": "clinic",
   "label": "Clinic app",
-  "description": "Minimum Clinic starter: patients, practitioners, visits, appointments.",
+  "description": "Clinic starter: patients, practitioners, profiles, locations, services, visits, appointments (ScheduleEngine-ready).",
   "entitiesFile": "entities.json",
   "rolesFile": "roles.json",
   "layoutsFile": "layouts.json",

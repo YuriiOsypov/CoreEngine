@@ -9,7 +9,7 @@ export interface NavPickerOption {
   icon?: string | null
 }
 
-/** User (non-system, non-hidden) collections available as object nav targets. */
+/** User (non-internal) collections available as object nav targets. */
 export async function listNavCollections(): Promise<NavPickerOption[]> {
   const rows = await listUserCollections()
   return rows.map((row) => ({

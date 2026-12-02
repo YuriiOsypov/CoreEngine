@@ -67,6 +67,7 @@ import {
   isFilesField,
   isImageField,
   isM2ABuilderField,
+  isM2MMultiSelectField,
   isRegisteredCustomBlock,
 } from '@/core/fieldHelpers'
 import { getCustomBlock, listCustomBlocks } from '@/core/customBlocks/registry'
@@ -2214,6 +2215,7 @@ function paletteIcon(item: Pick<PaletteItem, 'component' | 'multiple' | 'allowed
     Files: 'pi-paperclip',
     ChildLookup: 'pi-link',
     M2ABuilder: 'pi-database',
+    M2MMultiSelect: 'pi-tags',
     Repeater: 'pi-replay',
     Address: 'pi-map-marker',
     JsonList: 'pi-list',
@@ -2918,6 +2920,18 @@ function hintTooltip(value: string) {
                 </div>
                 <div v-else-if="element.component === 'M2ABuilder'" class="canvas-datatable">
                   {{ m2aCanvasSummary(element) }}
+                </div>
+                <div v-else-if="isM2MMultiSelectField(element)" class="canvas-datatable">
+                  <i class="pi pi-tags" aria-hidden="true" />
+                  {{
+                    element.relatedCollection
+                      ? t(
+                          'formBuilder.m2mMultiSelectOf',
+                          'Many-to-many · {collection}',
+                          { collection: element.relatedCollection },
+                        )
+                      : t('formBuilder.m2mMultiSelectPreview', 'Many-to-many multi-select')
+                  }}
                 </div>
                 <div v-else-if="element.component === 'Repeater'" class="canvas-datatable">
                   {{ t('formBuilder.repeaterPreview', 'Schedule recurrence rule') }}

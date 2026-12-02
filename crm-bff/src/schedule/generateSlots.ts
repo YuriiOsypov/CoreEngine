@@ -100,10 +100,18 @@ async function entityFieldSet(apiName: string, names: string[]): Promise<Set<str
 }
 
 async function loadTemplates(options: GenerateScheduleOptions) {
+  const optionalFields = await entityFieldSet(SCHEDULE_TEMPLATE_COLLECTION, [
+    'facility',
+    'region_id',
+  ])
   const filter: Record<string, unknown> = {
     status: { _eq: PUBLISHED_STATUS },
   }
-  if (options.facilityIds && options.facilityIds.length > 0) {
+  if (
+    optionalFields.has('facility') &&
+    options.facilityIds &&
+    options.facilityIds.length > 0
+  ) {
     filter.facility = { _in: options.facilityIds.map(String) }
   }
 
@@ -112,9 +120,9 @@ async function loadTemplates(options: GenerateScheduleOptions) {
     'type',
     'date_start',
     'date_end',
-    'facility',
     'template',
     'provider',
+    ...optionalFields,
   ]
 
   const { nodes } = await findManyRecords(SCHEDULE_TEMPLATE_COLLECTION, {
@@ -140,6 +148,7 @@ async function loadTemplates(options: GenerateScheduleOptions) {
       date_start: row.date_start,
       date_end: row.date_end,
       facility: row.facility,
+      region_id: row.region_id,
       template: row.template,
       providerIds,
     }
@@ -185,12 +194,20 @@ export async function generateScheduleSlots(
   const [templates, existingKeys, slotFields, m2o] = await Promise.all([
     loadTemplates(options),
     loadExistingSlotKeys(options),
-    entityFieldSet(SCHEDULE_SLOT_COLLECTION, ['name', 'note', SCHEDULE_SLOT_TEMPLATE_FIELD]),
+    entityFieldSet(SCHEDULE_SLOT_COLLECTION, [
+      'name',
+      'note',
+      'facility',
+      'region_id',
+      SCHEDULE_SLOT_TEMPLATE_FIELD,
+    ]),
     loadM2ORelations(SCHEDULE_SLOT_COLLECTION),
   ])
 
   const slotHasName = slotFields.has('name')
   const slotHasNote = slotFields.has('note')
+  const slotHasFacility = slotFields.has('facility')
+  const slotHasRegion = slotFields.has('region_id')
   const slotLinksTemplate =
     slotFields.has(SCHEDULE_SLOT_TEMPLATE_FIELD) &&
     m2o.some(
@@ -218,6 +235,7 @@ export async function generateScheduleSlots(
 
     const type = typeof template.type === 'string' ? template.type : DEFAULT_INTAKE_TYPE
     const facilityId = fkIdFromValue(template.facility)
+    const regionId = fkIdFromValue(template.region_id)
 
     for (let day = new Date(from); day <= to; day.setDate(day.getDate() + 1)) {
       for (const rule of rules) {
@@ -240,7 +258,8 @@ export async function generateScheduleSlots(
             date_start: dateStart,
             date_end: dateEnd,
           }
-          if (facilityId !== null) payload.facility = facilityId
+          if (slotHasFacility && facilityId !== null) payload.facility = facilityId
+          if (slotHasRegion && regionId !== null) payload.region_id = regionId
           if (slotLinksTemplate) payload[SCHEDULE_SLOT_TEMPLATE_FIELD] = template.id
           if (slotHasName) payload.name = `${type}`
           if (slotHasNote) payload.note = null

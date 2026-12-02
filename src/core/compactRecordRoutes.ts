@@ -93,6 +93,18 @@ export function compactRelatedListHref(
   ].join('/')
 }
 
+export function recordDetailHref(
+  collection: string,
+  id: string | number,
+): string {
+  return [
+    '',
+    'object',
+    encodeURIComponent(collection),
+    encodeURIComponent(String(id)),
+  ].join('/')
+}
+
 export function tooltipRelatedListRoute(
   runtime: CompactRecordDetailsRuntime | null | undefined,
   relatedCollection: string,

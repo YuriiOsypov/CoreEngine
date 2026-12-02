@@ -103,22 +103,42 @@ npm run registry:smoke-backup-restore
 
 Kernel migrations `202611300001`–`202611300006` introduce **Regions** (system `region_id`, fail-closed identity scope, `access_all_regions`).
 
-**What migrate does for you** (`202611300006_region_upgrade_backfill`):
+### Maintenance window (`202611300005`)
+
+`202611300005_region_unique_nulls_not_distinct` (and the rebuild loop in `0004`) **DROP**s each matching `uq_*` index and recreates it with `region_id` first + `NULLS NOT DISTINCT`. On large tables that takes an **ACCESS EXCLUSIVE**-class lock while the new index builds, and the old unique index is gone until recreate finishes. Run this migrate in a **maintenance window** (or on a copy first via `registry:smoke-upgrade`). Fresh installs that never applied the weak `0004` rebuild still pay the same cost once on `0005` when indexes need repair.
+
+### Upgrade backfill (`202611300006`)
 
 1. Seeds an active **Default** row in `app_regions` when none named `Default` exists
 2. Backfills `NULL` / blank `region_id` on every `crm_schema.*` column and on `public.business_records` JSONB to that Default id
 3. Assigns home `app_users.region_id = Default` for users who have neither a home region nor `access_all_regions`
-4. Sets `access_all_regions = true` for users whose role has `app_roles.is_admin` (platform admins), so Setup and cross-site lists keep working after you add more regions
+4. Sets `access_all_regions = true` for **every** user whose role has `app_roles.is_admin` (platform admins)
 
 Without that backfill, scoped users would see **no** legacy rows (filter is `region_id = home`), and users with neither home nor all-regions — **including admins** — would be denied on every region-scoped entity.
+
+**Review the admin grant.** Step 4 is permanent until an operator clears it in Setup → Users. It is intentional for a smooth single-site upgrade, but it is **not** the long-term fail-closed posture (admins are not implicitly all-regions at runtime). After migrate, review which admins should keep **Access all regions** and turn it off for the rest if you want them scoped to a home region only.
+
+**Upsert / import vs unique indexes:** REST `?upsert=true&by=<uniqueField>` and CSV import match existing rows with a region-scoped list query (`findMany` / bridge read), **not** SQL `ON CONFLICT` against `uq_*` column lists. No conflict-target rewrite is required when indexes lead with `region_id`; lookups already inherit the caller’s region filter. DB uniqueness is per-region (`region_id` + fields, `NULLS NOT DISTINCT`).
 
 **After migrate (ops):**
 
 | Goal | Action |
 |------|--------|
-| Stay single-site | Nothing required; everyone is on Default; admins already have all-regions |
-| Split into clinics / sites | Setup → Regions: create regions; reassign users’ home region; move or re-stamp business rows’ `region_id`; grant **Access all regions** only to operators who need cross-site lists/reports (audited). Clear the auto-granted admin all-regions flag if you want fail-closed admins too |
+| Stay single-site | Confirm Default region + lists; **review** which admins keep `access_all_regions` |
+| Split into clinics / sites | Setup → Regions: create regions; reassign users’ home region; move or re-stamp business rows’ `region_id`; grant **Access all regions** only to operators who need cross-site lists/reports (audited). Clear auto-granted admin all-regions where you want fail-closed admins |
 | Unique-index conflicts on backfill | Pre-existing duplicate unique keys that only collided once `region_id` was filled can abort migrate — dedupe those rows, then re-run `registry:migrate` |
+
+### Region-first indexes (`202612020001`)
+
+Scoped reads always filter `region_id = …`, so on every region-scoped `crm_schema` table the migrate (and Schema sync for new objects) builds:
+
+| Index | Purpose |
+|------|---------|
+| `<table>_rgn_updated_at_idx` `(region_id, updated_at DESC)` | Default scoped list sort |
+| `<table>_rgn_status_idx` / `<table>_rgn_is_deleted_idx` | Envelope columns (scoped lists filter non-archived rows) |
+| `<table>_rgn_<field>_idx` `(region_id, <field>)` | Each non-FK field with **Indexed** set in Setup |
+
+It then drops the superseded `<table>_<field>_idx` for those fields and the standalone `<table>_region_id_idx`. Kept on purpose: FK indexes (`<table>_<fk>_idx` — joins / cascades have no region), `(updated_at DESC)` (all-regions and system reads), FTS / `data` GIN indexes, and `uq_*` (already region-first). Objects without `region_id` keep single-column indexes. `CREATE INDEX` blocks writes per table while it builds — use a maintenance window on large tables.
 
 Runtime rules (DB identity only, no request header): [`security.md`](./security.md).
 

@@ -41,6 +41,7 @@ export const AUTHENTICATED_MUTATIONS = new Set([
   // Admins: any group. Non-admins with canAuthorReports: report/full only (own role).
   'upsertLayoutSetting',
   'deleteLayoutSetting',
+  'updateMyRegion',
 ])
 
 /** `requireAdminAccess` — Setup / registry / admin ops. */

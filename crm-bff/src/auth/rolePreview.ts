@@ -23,8 +23,6 @@ export const ROLE_PREVIEW_NO_USER_ID = '__role_preview_no_user__'
 export type AuthContextWithPreview = {
   authorization: string | null
   rolePreview?: string | null
-  /** Session current region (`X-Region-Id`). */
-  regionId?: string | null
 }
 
 export function readRolePreviewHeader(

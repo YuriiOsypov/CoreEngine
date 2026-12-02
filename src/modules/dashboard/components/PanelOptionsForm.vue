@@ -101,10 +101,10 @@ watch(
 )
 
 async function loadCollections(): Promise<void> {
-  const snapshot = await fetchRegistrySnapshotFromGraphQL(false)
+  const snapshot = await fetchRegistrySnapshotFromGraphQL()
   const map = new Map<string, { label: string; value: string }[]>()
   for (const collection of snapshot.collections) {
-    if (collection.meta?.hidden || collection.meta?.singleton || collection.meta?.internal) {
+    if (collection.meta?.singleton || collection.meta?.internal) {
       continue
     }
     const fields = snapshot.fields

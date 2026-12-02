@@ -62,6 +62,10 @@ const messages = {
     rolePreview: 'View as role',
     rolePreviewActual: 'My role ({role})',
     rolePreviewUnknownRole: 'Unknown',
+    regionContext: 'Region',
+    regionContextAll: 'All regions',
+    regionContextPlaceholder: 'Select region',
+    regionContextSaveError: 'Failed to update region.',
     sandboxBanner: 'Sandbox. Changes here are not in production.',
     rolePreviewBanner:
       'Preview mode: layouts, views, object access, field security, Owner row security, and Created By follow role "{role}" (as a sample user of that role). Setup admin actions still use your admin account.',
@@ -959,7 +963,6 @@ const messages = {
       displayTemplatePlaceholder: 'Select fields…',
       displayTemplateHint:
         'Used for record titles and relation labels. Order matches chip order.',
-      hidden: 'Hide within the App',
       internal: 'Internal',
       internalHint:
         'Internal objects are hidden from collection pickers and from Object Manager unless Show internal is on.',
@@ -1290,7 +1293,6 @@ const messages = {
     objects: {
       new: 'New',
       showInternal: 'Show internal',
-      hidden: 'Hidden',
       columnAccountability: 'Activity Tracking',
       newObject: 'New Object',
       objectLabel: 'Object Label',
@@ -1975,6 +1977,8 @@ const messages = {
     noDefaultValue: 'No default value',
     childLookupPreview: 'Child lookup select',
     childLookupValuePreview: 'Child lookup value',
+    m2mMultiSelectPreview: 'Many-to-many multi-select',
+    m2mMultiSelectOf: 'Many-to-many · {collection}',
     addressPreview: 'Street · City · State · Zip · Country',
     jsonListPreview: 'JSON list (rows)',
     jsonCodePreview: 'JSON (raw)',

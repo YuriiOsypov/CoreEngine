@@ -50,6 +50,25 @@ describe('audit snapshot visibility', () => {
     ).toBe(false)
   })
 
+  it('detects M2M / O2M alias link changes', () => {
+    expect(
+      hasVisibleAuditChanges(
+        { profile: [] },
+        {
+          profile: [
+            {
+              id: 'j1',
+              practitioner_profile_id: {
+                id: 'p1',
+                name: 'Physiotherapy',
+              },
+            },
+          ],
+        },
+      ),
+    ).toBe(true)
+  })
+
   it('seeds before parent when latest revision is sparse vs mutation before', () => {
     const beforeSnapshot = {
       stage: 'Won',
