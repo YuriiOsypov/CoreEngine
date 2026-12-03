@@ -29,6 +29,17 @@ jobs:
           node-version: '22'
       - run: npm run assert:no-file-deps
 
+  # Static BFF guard / FLS / lint audit (no DB). Allowlists: audit-backend.config.json
+  backend-audit:
+    name: Backend security audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - run: npm run audit:backend
+
   bff:
     name: BFF typecheck + tests
     runs-on: ubuntu-latest

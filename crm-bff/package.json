@@ -34,6 +34,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.1",
     "@types/cors": "^2.8.17",
     "@types/node": "^22.13.10",
     "@types/nodemailer": "^8.0.2",

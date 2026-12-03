@@ -116,6 +116,7 @@ Enable `OIDC_*` in repo-root `.env` and restart the BFF. Full env, linking, JIT,
 | `npm run bff:dev` | GraphQL BFF |
 | `npm run build` | `vue-tsc -b && vite build` — CI app build job |
 | `npm run build:ci` | `vite build` only (local bundle without typecheck) |
+| `npm run audit:backend` | Static BFF security audit ([`scripts/audit-backend.mjs`](../scripts/audit-backend.mjs); allowlists [`audit-backend.config.json`](../audit-backend.config.json)) — CI job |
 | `npm run preview` | Preview production build |
 | `npm run install:minimal` | One-shot lightweight Docker install (Windows PowerShell) |
 | `npm run install:minimal:sh` | Same via bash |
@@ -136,9 +137,10 @@ Enable `OIDC_*` in repo-root `.env` and restart the BFF. Full env, linking, JIT,
 npm test                      # Vitest app unit smoke tests
 npm --prefix crm-bff test     # guard audit + field-security / owner RLS
 npm --prefix crm-bff run typecheck
+npm run audit:backend         # static BFF route/guard / FLS lint (no DB)
 npm run build                 # vue-tsc -b && vite build
 ```
 
-GitHub Actions ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml)): no `file:` pins in package.json (`npm run assert:no-file-deps`), BFF typecheck + tests, **DocEngine render smoke** (`crm-bff` `npm run test:docengine-render` against the lockfile pin), app unit tests, and app build. Default installs use **`npm ci`** against lockfile `@docengine/*@0.0.107`. Stubs (`ci/stubs/`) are opt-in only via `workflow_dispatch` → Use DocEngine stubs (`DOCENGINE_ALLOW_STUBS=true`); registry miss / network errors fail the job; stub mode skips the render smoke. Maintainers: `npm run docengine:use-local` / `docengine:use-npm` / `docengine:use-stub` — restore npm pins before commit; CI fails on leftover `file:` refs.
+GitHub Actions ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml)): no `file:` pins in package.json (`npm run assert:no-file-deps`), **backend security audit** (`npm run audit:backend`), BFF typecheck + tests, **real DocEngine PDF/HTML smoke by default** (`crm-bff` `npm run test:docengine-render` with `DOCENGINE_REAL_RENDER=1` after lockfile `npm ci`), app unit tests, and app build. Default installs use **`npm ci`** against lockfile `@docengine/*@0.0.107`. Stubs (`ci/stubs/`) are opt-in only via `workflow_dispatch` → Use DocEngine stubs (`DOCENGINE_ALLOW_STUBS=true`); registry miss / network errors fail the job; stub mode **skips** the real-PDF smoke. Maintainers: `npm run docengine:use-local` / `docengine:use-npm` / `docengine:use-stub` — restore npm pins before commit; CI fails on leftover `file:` refs.
 
 Layout schemas live under `src/interfaces` / config layout services and are stored in registry `layout_settings`.

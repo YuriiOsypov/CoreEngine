@@ -19,7 +19,7 @@ DO $$
 DECLARE
   default_region_id uuid;
   default_region_text text;
-  r record;
+  tbl record;
   updated_count bigint;
 BEGIN
   SELECT id
@@ -46,7 +46,7 @@ BEGIN
   default_region_text := default_region_id::text;
 
   -- Typed / promoted crm_schema.region_id columns.
-  FOR r IN
+  FOR tbl IN
     SELECT c.table_name
     FROM information_schema.columns c
     WHERE c.table_schema = 'crm_schema'
@@ -57,13 +57,13 @@ BEGIN
           SET region_id = %L
         WHERE region_id IS NULL
            OR BTRIM(region_id) = ''''',
-      r.table_name,
+      tbl.table_name,
       default_region_text
     );
     GET DIAGNOSTICS updated_count = ROW_COUNT;
     IF updated_count > 0 THEN
       RAISE NOTICE 'region backfill: crm_schema.% updated % row(s)',
-        r.table_name, updated_count;
+        tbl.table_name, updated_count;
     END IF;
   END LOOP;
 
@@ -94,12 +94,13 @@ BEGIN
 
   -- Platform admins: explicit all-regions so Setup / cross-site reports work
   -- after operators add more regions (still audited via Setup when changed later).
+  -- Alias must not reuse a PL/pgSQL record name from the FOR loop above.
   UPDATE public.app_users u
      SET access_all_regions = true,
          updated_at = now()
-    FROM public.app_roles r
-   WHERE u.role_id = r.id
-     AND r.is_admin = true
+    FROM public.app_roles ar
+   WHERE u.role_id = ar.id
+     AND ar.is_admin = true
      AND COALESCE(u.access_all_regions, false) = false;
   GET DIAGNOSTICS updated_count = ROW_COUNT;
   IF updated_count > 0 THEN

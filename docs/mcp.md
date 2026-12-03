@@ -139,7 +139,7 @@ That CLI uses the same builder as MCP. There is **no** MCP `apply_domain_pack` �
 
 ### Same path as GraphQL (FLS)
 
-Record tools call `findManyRecords` / `findOneRecord` / `createRecord` / `updateRecord` with `{ me }`. That runs `assertReadableQuery` (filters, sorts, dotted keys), owner RLS, and `redactRecordForMe` on results — the same stack as GraphQL. Covered by `crm-bff/src/mcp/tools/records.fls.test.ts` (dotted-key filters, restricted sorts, related search forwarding, redaction; aggregates/documents absent from the tool catalog). Run `node scripts/audit-backend.mjs` so `/api/v1/mcp` is discovered via `app.route` and classified (auth-only allowlisted). Aggregates / document payloads are **not** MCP tools.
+Record tools call `findManyRecords` / `findOneRecord` / `createRecord` / `updateRecord` with `{ me }`. That runs `assertReadableQuery` (filters, sorts, dotted keys), owner RLS, and `redactRecordForMe` on results — the same stack as GraphQL. Covered by `crm-bff/src/mcp/tools/records.fls.test.ts` (dotted-key filters, restricted sorts, related search forwarding, redaction; aggregates/documents absent from the tool catalog). Static audit: `npm run audit:backend` discovers `/api/v1/mcp` via Fastify `app.route({ method, url, handler })` (not only `app.get/post`) and classifies it as auth-only (`ce_mcp_…` credential); allowlisted in [`audit-backend.config.json`](../audit-backend.config.json). Aggregates / document payloads are **not** MCP tools.
 
 ### Prompt injection / untrusted record text
 

@@ -1,8 +1,19 @@
 {
+  "publicRest": [
+    "GET /auth/oidc/status",
+    "GET /auth/oidc/login",
+    "GET /auth/oidc/callback",
+    "POST /auth/oidc/session",
+    "POST /auth/oidc/logout"
+  ],
   "authOnlyRest": [
     "POST /api/v1/documents/generate",
     "POST /api/v1/mcp",
-    "DELETE /api/v1/mcp"
+    "DELETE /api/v1/mcp",
+    "GET /api/v1/mcp",
+    "POST /api/v1/booking/availability",
+    "POST /api/v1/booking/appointments"
   ],
-  "authOnlyMutations": ["Mutation.generateDocument"]
+  "authOnlyMutations": ["Mutation.generateDocument"],
+  "ignorePaths": ["src/test/", "peerLookups.db.test.ts", "postgresFetchMe.db.test.ts"]
 }

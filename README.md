@@ -9,17 +9,19 @@ CoreEngine separates your **Control Plane** (schema registry, role-scoped layout
 - **Schema-driven UI:** Object Manager, role-scoped edit/view forms, tree navigation + master-detail, conditional field/block rules, inline editing, barcode scanning, and cross-object file linking (D2D).
 - **Backend-agnostic BFF:** Unified GraphQL & REST layer decoupling your UI configurations from underlying data providers.
 - **Built-in operational modules:** Resource scheduling, Kanban/Gantt projects, tiered/campaign pricing engines, and scheduled background tasks.
+- **Teams peer-read + Regions:** Same-team (and optional same-role) peer **read** on owner-secured objects; multi-site `region_id` from verified identity only (`access_all_regions` audited, fail closed). See [`docs/security.md`](docs/security.md).
+- **Built-in MCP server:** Off by default (`MCP_HTTP_ENABLED`); Setup → MCP `ce_mcp_…` credentials; same object ACL / FLS / owner RLS / region scope as the UI. Doc: [`docs/mcp.md`](docs/mcp.md).
 - **Structured documents:** [DocEngine](https://docengine.pro/) interactive editor — typed fields, `$payload` Mapping, in-document fill, HTML preview, and PDF from one `EditorDocument` model (sections/tables grow with data; not fixed-coordinate pixel grids). List Document reports and selected-group tree reports ship from the same templates. See [docengine.pro/docs](https://docengine.pro/docs).
 - **Git-versioned domain packs:** Ship and version full vertical configurations as code (see [`docs/domain-packs.md`](docs/domain-packs.md) for starter packs including **Sales**, **Pricing**, **Clinic**, and **Documents**).
 
 **License:** MIT ([`LICENSE`](LICENSE)). Other components: [`THIRD_PARTY.md`](THIRD_PARTY.md). Support: [`SUPPORT.md`](SUPPORT.md) (community, no SLA). Contributing: [`CONTRIBUTING.md`](CONTRIBUTING.md). Conduct: [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md). Changelog: [`CHANGELOG.md`](CHANGELOG.md) (no release tags yet; upgrades follow [`docs/upgrading.md`](docs/upgrading.md)). Vulnerabilities: [`SECURITY.md`](SECURITY.md).
 
-**Audience:** early-stage, **SMB / mid-market** (tens to a few hundred users). Developers and architects building schema-driven internal tools; implementers who want Setup + packs + documents, with optional engineer-owned blocks.
+**Audience:** early-stage, **SMB / mid-market** (tens to a few hundred users). Developers and architects building schema-driven internal tools; implementers who want Setup + packs + documents, with optional engineer-owned blocks. Clinic / Pricing packs are domain starters — **no** HIPAA, GDPR DPA, or SOC 2 certification is claimed (see [`docs/compliance-posture.md`](docs/compliance-posture.md)).
 
 ### Limitations
 
 - **No** manual share UI, role hierarchy, team-based update/delete, multi-region membership per user, **no SAML/SCIM**, no AppExchange-depth automation, **no in-product AI agents**
-- No built-in durable workflow queue — use **Activepieces (MIT)**, **n8n**, or Setup → External Flows (see [`docs/features.md`](docs/features.md))
+- Durability comes from **Activepieces (MIT)** or **n8n**; CoreEngine’s built-in automation has **no** durable queue — wire them via Setup → External Flows (see [`docs/features.md`](docs/features.md))
 - Owner RLS covers “my rows / manager sees all” (Change Owner, bulk leaver transfer, inherit-owner cascade) plus optional **same-role** and **same-team** peer **read** (`resolveReadPeerOwnerIds`). Update/delete stay owner-only unless View/Modify all (see [`docs/security.md`](docs/security.md), [`docs/features.md`](docs/features.md))
 - **Regions** (site / clinic partition): system `region_id` stamped/filtered from verified identity only (**Setup → Users** home region and/or audited **Access all regions**; **not** implied by Admin). Fail closed if neither is set. Enforced in shared owner helpers (lists, get-by-id, update/delete/restore/hard-delete, files, rollups, related filters/search) — legacy Setup flag `rowLevelFilterByUserRegion` is pack-only and ignored at runtime. Unique indexes lead with `region_id` + `NULLS NOT DISTINCT`. Upgrade migrate seeds **Default**, backfills legacy NULL rows/users, and grants all-regions to platform admins ([`docs/upgrading.md`](docs/upgrading.md#regions-teams--multi-site-upgrade)). User-menu Region updates the signed-in user’s home region / Access all regions on the profile (no request header). Independent of Owner RLS
 - Scheduler / Message outbox: prefer one BFF process; details in [`docs/features.md`](docs/features.md)
@@ -33,19 +35,19 @@ CoreEngine separates your **Control Plane** (schema registry, role-scoped layout
 | Need | CoreEngine | NocoBase | Twenty | Retool | Salesforce |
 |------|------------|----------|--------|--------|------------|
 | Custom objects + relationships | Strong | Excellent | Strong | Query existing data | Excellent |
-| Role layouts, list filters, object CRUD, field-level tiers | Strong (UX + BFF); owner RLS + View/Modify all; Teams peer read + Regions; no manual share yet | Strong | Strong object ACL | Build separate UIs | Excellent |
+| Role layouts, list filters, object CRUD, field-level tiers | Strong (UX + BFF); owner RLS + View/Modify all; Teams peer read + Regions; no manual share yet | Role × collection/field/data-scope ACL ([NocoBase permissions](https://docs.nocobase.com/core/using-plugins/authorization/permissions/)); UI blocks follow ACL — not CoreEngine-style per-role layout variants | Strong object ACL | Build separate UIs | Excellent |
 | Owner / row-level access | Opt-in owner RLS + View/Modify all + Change Owner + bulk leaver transfer + inherit-owner cascade + same-role / same-team peer read; Regions from DB identity (`region_id` / `access_all_regions`, fail closed; shared helpers + upgrade backfill) | Record / sharing rules | Org plan: row-level; free self-host: field-level roles | App logic | Sharing rules / teams / hierarchy |
-| SSO (OIDC) / MFA | OIDC via external IdP; MFA on IdP; no SAML/SCIM | Auth plugins / IdP | OIDC/SAML SSO on **Organization** plan (cloud *and* self-hosted) | Product-dependent | Full |
+| SSO (OIDC) / MFA | OIDC via external IdP; MFA on IdP; no SAML/SCIM | Auth plugins / IdP | **Organization** plan only — OIDC/SAML SSO (cloud *and* self-hosted) | **Enterprise** only (SAML/OIDC; not on Free/Team/Business) | Full |
 | CRM pipeline | Sales starter pack | Build / plugins | Strong | Build it | Excellent |
 | Campaign → promo pricing | Built-in | Build it | Custom objects | Build it | Custom / AppExchange |
 | Resource scheduling | Built-in | Plugins / build | Limited | Build it | Service Cloud / custom |
 | Projects (board / Gantt) | Built-in | Plugins / build | Limited | Build it | Custom / AppExchange |
-| Document generation (PDF/HTML) | UI DocEngine + server generate (pinned `@docengine/*`; CoreEngine CI render smoke on pin) | Plugins / build | Limited | Build it | Good |
-| Durable multi-step workflows | No in-app queue — **[Activepieces](https://www.activepieces.com/)** (**MIT**), **n8n** (Sustainable Use), or custom webhook via Setup → External Flows. Tasks: advisory lock; Message claim: `SKIP LOCKED` + lease → **manual_review** (no auto-resend) | Built-in | Built-in + AI | Built-in | Flow + Apex |
-| AI / MCP assistants | Opt-in BFF **MCP** ([`docs/mcp.md`](docs/mcp.md)): Setup → MCP `ce_mcp_…` (default **read**); human approval for retry/schema writes — ordinary `create`/`update` run immediately with `write`; same ACL/FLS as GraphQL; **no** in-product AI agents | Built-in MCP server + AI Employees plugins | In-product AI agents | Retool AI | Agentforce (Einstein brand still on some predictive features) |
+| Document generation (PDF/HTML) | UI DocEngine + server generate (pinned **`@docengine/*@0.0.107`**). Default CI: BFF `npm run test:docengine-render` — real PDF/HTML against the lockfile pin (`DOCENGINE_REAL_RENDER=1`); stubs only via opt-in `workflow_dispatch` | Plugins / build | Limited | Build it | Good |
+| Durable multi-step workflows | Durability comes from **[Activepieces](https://www.activepieces.com/)** (**MIT**) or **n8n** (Sustainable Use) via Setup → External Flows; CoreEngine’s built-in automation has **no** durable queue (Tasks: advisory lock; Message claim: `SKIP LOCKED` + lease → **manual_review**, no auto-resend) | Built-in | Built-in + AI | Built-in | Flow + Apex |
+| AI / MCP assistants | Built-in MCP server ([`docs/mcp.md`](docs/mcp.md)): off by default; Setup → MCP `ce_mcp_…` (default **read**); same permissions as the UI (ACL/FLS/owner RLS/region); human approval for retry/schema writes — ordinary `create`/`update` run immediately with `write`; **no** in-product AI agents | Built-in MCP server + AI Employees plugins | In-product AI agents | Retool AI | Agentforce (Einstein brand still on some predictive features) |
 | Config as code (packs in git) | Yes | Partial | Yes (SDK) | App source | Metadata / DX |
 | Community / product maturity | Early-stage | Established OSS | Growing OSS CRM | Mature commercial | Mature enterprise |
-| Price | Free / self-hosted (MIT) | Free Core / commercial | Free self-host core; Org license for SSO / row ACL | Paid | Expensive |
+| Price | Free / self-hosted (MIT) | Free Core / commercial | Free self-host core; Org license for SSO / row ACL | Paid (SSO on Enterprise) | Sales Cloud list ~**$195–$550**/user/month (Core–Max; [salesforce.com/sales/pricing](https://www.salesforce.com/sales/pricing/)) |
 
 **Also consider [Frappe](https://frappe.io/) / [ERPNext](https://frappe.io/erpnext):** closest architectural peer (DocTypes, role/field permissions, Print Formats, approval workflows). Stronger on ERP accounting and in-app workflow; heavier than CoreEngine’s ops + domain-pack focus. Not a cell-by-cell column here — compare when the alternative is a full ERP stack rather than CRM/low-code builders.
 
@@ -107,9 +109,9 @@ npm run ui             # http://127.0.0.1:4100
 | [`docs/features.md`](docs/features.md) | Capability overview, builders, automation, documents, packs |
 | [`docs/fields-and-search.md`](docs/fields-and-search.md) | String vs Text lengths; Indexed vs full-text (GIN) list search |
 | [`docs/domain-packs.md`](docs/domain-packs.md) | Vertical packs matrix, apply/export, building your own |
-| [`docs/security.md`](docs/security.md) | Auth, object ACL, field sensitivity, owner RLS, Teams peer read, Regions (DB identity / access_all_regions / shared helpers, fail closed), Change Owner, deployment checklist |
+| [`docs/security.md`](docs/security.md) | Auth, object ACL, field sensitivity, owner RLS + Teams peer read, Regions (DB identity / access_all_regions, fail closed), Change Owner, static `audit:backend` script, deployment checklist |
 | [`docs/compliance-posture.md`](docs/compliance-posture.md) | Audit / retention / encryption expectations — **not** a GDPR/HIPAA certification |
-| [`docs/setup.md`](docs/setup.md) | Docker / local install, environment, scripts, CI |
+| [`docs/setup.md`](docs/setup.md) | Docker / local install, environment, scripts, CI (incl. `npm run audit:backend`) |
 | [`docs/oidc-sso.md`](docs/oidc-sso.md) | External OIDC IdP (Keycloak, Auth0, Entra, …) |
 | [`docs/n8n/README.md`](docs/n8n/README.md) | n8n profile, pack flows, Message outbox templates |
 | [`docs/activepieces/README.md`](docs/activepieces/README.md) | Activepieces (MIT) — minimal Compose (`restart: always`); headless seed `registry:seed-activepieces-flows` (CE JWT + project variables; no Platform API keys) |
@@ -126,8 +128,9 @@ npm run ui             # http://127.0.0.1:4100
 | [`supabase/domains/sales/README.md`](supabase/domains/sales/README.md) | Sales pack (CRM + messaging) |
 | [`crm-bff/README.md`](crm-bff/README.md) | GraphQL / REST BFF |
 
-**DocEngine:** [docengine.pro](https://docengine.pro/) · [docs](https://docengine.pro/docs) · pins / CI notes in [`docs/generate-document-api.md`](docs/generate-document-api.md).  
+**DocEngine:** [docengine.pro](https://docengine.pro/) · [docs](https://docengine.pro/docs) · pinned `@docengine/*@0.0.107` · pins / CI notes in [`docs/generate-document-api.md`](docs/generate-document-api.md).  
 **External Flows:** [`docs/n8n-bff-flows.md`](docs/n8n-bff-flows.md) · SSRF / secret key rotation in [`docs/security.md`](docs/security.md).  
-**MCP:** [`docs/mcp.md`](docs/mcp.md).  
+**MCP:** [`docs/mcp.md`](docs/mcp.md) (built-in server, off by default, same permissions as the UI).  
+**Backend security audit:** `npm run audit:backend` ([`scripts/audit-backend.mjs`](scripts/audit-backend.mjs), allowlists in [`audit-backend.config.json`](audit-backend.config.json); CI job on every PR).  
 **Engines:** [`docs/engines.md`](docs/engines.md) · Setup → Engines.  
 **EnvironmentEngine:** [`docs/environment-snapshot.md`](docs/environment-snapshot.md) · sibling [`CoreEngine-env`](../CoreEngine-env) (`npm run ui`).

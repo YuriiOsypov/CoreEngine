@@ -31,6 +31,6 @@ This page states what the product gives operators and what remains their respons
 
 - No GDPR, HIPAA, ISO 27001, or SOC 2 **certification** of CoreEngine as a product.
 - No built-in patient-consent, ePHI-specific, or cross-border transfer workflows beyond generic ACL / FLS / audit primitives.
-- No SAML/SCIM, sharing hierarchies, or Teams object yet ([`features.md`](./features.md)).
+- No SAML/SCIM, sharing hierarchies, manual share UI, or team-based update/delete yet. **Teams peer-read** and **Regions** are shipped ([`security.md`](./security.md), [`features.md`](./features.md)).
 
 For vulnerability reporting see [`SECURITY.md`](../SECURITY.md). For the security model see [`security.md`](./security.md).

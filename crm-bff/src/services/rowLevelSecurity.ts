@@ -342,7 +342,8 @@ export async function listBackendUserIdsForRole(
       `SELECT DISTINCT COALESCE(NULLIF(TRIM(u.backend_user_id), ''), u.id::text) AS actor_id
        FROM public.app_users u
        INNER JOIN public.app_roles r ON r.id = u.role_id
-       WHERE r.backend_role_id = $1 OR r.id::text = $1`,
+       WHERE (r.backend_role_id = $1 OR r.id::text = $1)
+         AND u.is_active = true`,
       [key],
     )
     const ids = rows
@@ -388,7 +389,8 @@ export async function listBackendUserIdsForMyTeams(
        INNER JOIN public.app_teams t ON t.id = my_m.team_id AND t.is_active = true
        INNER JOIN public.app_team_members peer_m ON peer_m.team_id = my_m.team_id
        INNER JOIN public.app_users peer ON peer.id = peer_m.user_id
-       WHERE me_u.backend_user_id = $1 OR me_u.id::text = $1`,
+       WHERE (me_u.backend_user_id = $1 OR me_u.id::text = $1)
+         AND peer.is_active = true`,
       [key],
     )
     const ids = rows

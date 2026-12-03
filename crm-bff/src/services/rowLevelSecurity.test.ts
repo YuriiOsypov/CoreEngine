@@ -257,6 +257,20 @@ describe('normalizePeerOwnerIds / resolveReadPeerOwnerIds', () => {
       }),
     ).resolves.toEqual(['u1', 'u2', 'u3'])
   })
+
+  it('peer SQL filters app_users.is_active (same-role and Teams)', async () => {
+    const queryMock = vi.mocked(query)
+    queryMock.mockClear()
+    await resolveReadPeerOwnerIds(me({ id: 'u1', roleId: 'sales-rep' }), {
+      readAlsoIfSameRole: true,
+      readAlsoIfSameTeam: true,
+    })
+    const sql = queryMock.mock.calls.map((c) => String(c[0]))
+    const roleSql = sql.find((s) => s.includes('app_roles') && s.includes('app_users'))
+    const teamSql = sql.find((s) => s.includes('app_team_members'))
+    expect(roleSql).toMatch(/u\.is_active\s*=\s*true/)
+    expect(teamSql).toMatch(/peer\.is_active\s*=\s*true/)
+  })
 })
 
 describe('region criteria', () => {

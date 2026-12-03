@@ -2,7 +2,7 @@
 #
 # Try-out image swaps the editor packages for in-repo ci/stubs so this build
 # does not need a DocEngine checkout. GitHub Actions installs published
-# @docengine/*@0.0.105; its app job runs `npm run build`.
+# @docengine/*@0.0.107; its app job runs `npm run build`.
 #
 #   docker build -f Dockerfile -t coreengine-web .
 # Compose: context is this repo (coreEngine).

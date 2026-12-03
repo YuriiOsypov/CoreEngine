@@ -67,6 +67,7 @@
     "bff:check-files-uploaded-by": "npx --prefix ./crm-bff tsx --env-file=.env --env-file=supabase/.env ./scripts/check-files-uploaded-by.mts",
     "bff:check-activity-actor": "npx --prefix ./crm-bff tsx --env-file=.env --env-file=supabase/.env ./scripts/check-activity-actor.mts",
     "assert:no-file-deps": "node ./scripts/assert-no-file-deps.mjs",
+    "audit:backend": "node ./scripts/audit-backend.mjs",
     "docengine:use-npm": "node ./scripts/use-docengine.mjs npm",
     "docengine:use-local": "node ./scripts/use-docengine.mjs local",
     "docengine:use-stub": "node ./scripts/use-docengine.mjs stub"

@@ -148,7 +148,7 @@ POST {{$env.BFF_URL}}/api/v1/documents/generate
 - Upload via existing files pipeline (`uploadFileBuffer`)
 - Set `doc_value.output_file` when persisting
 - Return `outputFileId` + `downloadUrl` (`/assets/:id`)
-- Uses `@docengine/pdf-renderer` from npm (`@docengine/*@0.0.107`, or `npm run docengine:use-local` against sibling `../docEngine`). CoreEngine CI uses `npm ci` (lockfile) and runs **`crm-bff` `npm run test:docengine-render`** so a broken pin bump fails here (not only in DocEngine package CI). `ci/stubs/` only when `DOCENGINE_ALLOW_STUBS=true` / workflow_dispatch — stubs skip that smoke; a missing pin fails the job.
+- Uses `@docengine/pdf-renderer` from npm (`@docengine/*@0.0.107`, or `npm run docengine:use-local` against sibling `../docEngine`). **Default CoreEngine CI** (BFF job after `npm ci`): `crm-bff` `npm run test:docengine-render` with `DOCENGINE_REAL_RENDER=1` — asserts a non-stub `%PDF-` buffer from the lockfile pin. DocEngine’s own package CI may still run additional renderer tests. `ci/stubs/` only when `DOCENGINE_ALLOW_STUBS=true` / `workflow_dispatch` — that mode **skips** the real-PDF smoke; a missing pin fails the default job.
 
 ### Phase 3 — attach helpers (optional)
 - Optional `attachToRecordFiles: Boolean` to also add the file on a record files/M2M field

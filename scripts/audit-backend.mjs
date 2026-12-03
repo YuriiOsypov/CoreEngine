@@ -11,7 +11,9 @@
  * No dependencies. It never imports or runs your app (no DB, no env needed).
  *
  * WHAT IT CHECKS
- *  1. GUARDS      every GraphQL Query/Mutation and REST route calls a guard (or is allowlisted)
+ *  1. GUARDS      every GraphQL Query/Mutation and REST route calls a guard (or is allowlisted).
+ *                 REST discovery: `app.get/post/…` and `app.route({ method, url, handler })`
+ *                 (literal `url`, plus `url: yoga.graphqlEndpoint` → `/graphql`).
  *  2. FIELD SEC   regression checks for known field-level-security leak paths
  *                 (dotted filter keys, computed fields, related-entity search, unredacted write results)
  *  3. CODE LINTS  unsigned JWT decode, VITE_* env in backend, eval, weak randomness, TLS off,
@@ -53,17 +55,41 @@ const CONFIG = {
       /\bassertFileParentWritable\s*\(/,
     ],
     /** Authorization is delegated to a function in another file (verify it by hand once). */
-    delegated: [/\bauthorizeFlowTrigger\s*\(/, /\btriggerFlow\s*\(/],
-    authenticated: [/\brequireAuthenticatedUser\s*\(/, /\brequireAuth\s*\(/],
+    delegated: [
+      /\bauthorizeFlowTrigger\s*\(/,
+      /\btriggerFlow\s*\(/,
+      /** Report layouts: canAuthorReports authors; other layout groups stay admin. */
+      /\bauthorizeLayoutSettingUpsert\s*\(/,
+      /\bauthorizeLayoutSettingDelete\s*\(/,
+    ],
+    authenticated: [
+      /\brequireAuthenticatedUser\s*\(/,
+      /\brequireAuth\s*\(/,
+      /** Booking connector: opaque BOOKING_API_KEY → service user (not JWT). */
+      /\brequireBookingMe\s*\(/,
+    ],
   },
 
   publicGraphql: ['Query.health', 'Query.languages', 'Query.translations', 'Query.translate'],
   authOnlyMutations: ['Mutation.generateDocument'],
-  publicRest: ['GET /health', 'POST /auth/login', 'POST /auth/refresh', 'POST /auth/logout'],
+  publicRest: [
+    'GET /health',
+    'POST /auth/login',
+    'POST /auth/refresh',
+    'POST /auth/logout',
+    /** Yoga GraphQL entry — auth is per-operation in resolvers (audited separately). */
+    'GET /graphql',
+    'POST /graphql',
+    'OPTIONS /graphql',
+  ],
   authOnlyRest: ['POST /auth/change-password'],
 
   /** Files allowed to touch password hashes. */
-  passwordHashAllowed: [/auth\/(localAuth|passwords|bootstrapPasswordGuard)/, /userAdminService/, /postgresUsers/],
+  passwordHashAllowed: [
+    /auth\/(localAuth|passwords|bootstrapPasswordGuard|oidcLink)/,
+    /userAdminService/,
+    /postgresUsers/,
+  ],
   /** ${…} expressions in SQL templates treated as safe (helpers / placeholders). */
   safeSql: [
     /\bquoteIdent\s*\(/, /\bquoteLiteral\s*\(/, /Sql\b/, /\bSQL\b/, /\bsql\b/, /\.join\(/,
@@ -465,7 +491,7 @@ function auditRest(file) {
     classifyRestRoute(file, method, pathMatch[2], masked.slice(i, close + 1), lineOf(raw, m.index))
   }
 
-  // app.route({ method: ['GET','POST'], url: '/path', handler }) — used by MCP Streamable HTTP
+  // app.route({ method: ['GET','POST'], url: '/path', handler }) — MCP Streamable HTTP, Yoga, …
   APP_ROUTE_RE.lastIndex = 0
   while ((m = APP_ROUTE_RE.exec(masked))) {
     const open = masked.indexOf('{', m.index + m[0].length - 1)
@@ -473,9 +499,15 @@ function auditRest(file) {
     const close = matchBracket(masked, open)
     if (close < 0) continue
     const chunk = raw.slice(open, close + 1)
-    const urlMatch = /\burl\s*:\s*(['"`])([^'"`]+)\1/.exec(chunk)
-    if (!urlMatch) continue
-    const path = urlMatch[2]
+    let path = null
+    const urlLit = /\burl\s*:\s*(['"`])([^'"`]+)\1/.exec(chunk)
+    if (urlLit) {
+      path = urlLit[2]
+    } else if (/\burl\s*:\s*yoga\.graphqlEndpoint\b/.test(chunk)) {
+      // createYoga({ graphqlEndpoint: '/graphql' }) — common CoreEngine pattern
+      path = '/graphql'
+    }
+    if (!path) continue
     const methods = []
     const methodArr = /\bmethod\s*:\s*\[([^\]]*)\]/.exec(chunk)
     if (methodArr) {
