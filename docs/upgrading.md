@@ -139,6 +139,14 @@ Apply clinic pack (or create a Location object) before expecting the Region → 
 
 Adds `btree_gist` + partial GiST `EXCLUDE` on `crm_schema.appointment` (`practitioner_id` + `tstzrange(starts_at, ends_at)`) for non-deleted, non-canceled rows. Skips when the clinic appointment table is missing. **Fails migrate** if overlapping live appointments already exist — dedupe those rows, then re-run `registry:migrate`. Covers booking API and Setup UI creates.
 
+On local Postgres where `postgres` is **not** superuser (common Supabase-style installs; superuser is often `supabase_admin`), create the extension once before migrate:
+
+```bash
+psql -h localhost -p 5434 -U supabase_admin -d kernel -c "CREATE EXTENSION IF NOT EXISTS btree_gist;"
+```
+
+Then re-run `registry:migrate`. Without `btree_gist`, migrate fails with a clear exception instead of a raw `permission denied for language c`.
+
 ### Region-first indexes (`202612020001`)
 
 Scoped reads always filter `region_id = …`, so on every region-scoped `crm_schema` table the migrate (and Schema sync for new objects) builds:

@@ -19,7 +19,8 @@ All require `Authorization: Bearer <BOOKING_API_KEY>` (or `X-Booking-Key`).
 
 | Method | Path | Purpose |
 |--------|------|---------|
-| GET | `/api/v1/booking/locations` | Active locations |
+| GET | `/api/v1/booking/meta` | `{ timeZone }` from Company Information (confirm/email labels) |
+| GET | `/api/v1/booking/locations` | Active locations (includes linked Region contact: `phone`, `email`, `address`) |
 | GET | `/api/v1/booking/profiles` | Active profiles |
 | GET | `/api/v1/booking/services` | Services (`profileId`, `locationId`) |
 | GET | `/api/v1/booking/practitioners` | Practitioners (optional `serviceId` via M2M) |
@@ -29,6 +30,10 @@ All require `Authorization: Bearer <BOOKING_API_KEY>` (or `X-Booking-Key`).
 Appointments use `booking_idempotency_key` (unique) and `status=confirmed`. The hub holds capacity until email confirm; CoreEngine does not store Draft booking rows for this funnel.
 
 **Create checks:** start not in the past; `endsAt = startsAt + service.duration_minutes`; practitioner offers the service; slot fully inside an open `crm_schedule` intake window; per-practitioner advisory lock around conflict check + insert (concurrent double-book → 409).
+
+**Times:** `startsAt` / `endsAt` are ISO-8601 UTC (`Z`). Availability returns open windows converted from timezone-less `crm_schedule` walls using **Setup → Company Information → Time zone**, plus `timeZone` in the JSON body so ScheduleEngine formats slot/confirm labels in that zone (e.g. intake `08:00` Rome shows as `08:00`, not `07:00` UTC). Set the same IANA zone in ScheduleEngine Admin branding when you want confirm emails to match without waiting for an availability call.
+
+**Patients:** create sends `patient.name` (+ phone/email). BFF splits into `first_name` / `last_name` for the Patient Display Template. On email/phone match, blank name parts are hydrated from the booking payload (older rows that only had auto-number `name` like `0002`).
 
 Clinic pack seeds the catalog objects — re-apply with `npm run platform:apply-pack -- clinic` on existing DBs after pull.
 
@@ -52,7 +57,7 @@ Create matches an existing patient by **case-insensitive email**, then phone, el
 | **Public exposure** | Not safe as a raw public internet API: patient match returns `patientId` (existence oracle); no OTP / captcha on create. Put ScheduleEngine (or equivalent) in front with verified contact. |
 | **Double-book** | Booking API uses an **in-process** per-practitioner lock (no reserved pool client). DB constraint `appointment_practitioner_no_overlap` (GiST exclude on practitioner + time range; migrate `202612020002`) covers booking API, UI, and multi-replica. Overlap → 409. |
 | **Availability** | Range capped at **31 days**; schedule/busy queries capped at **1000** rows each (`truncated: true` when hit). Hub must page or narrow the window. |
-| **Region stamp** | All-regions service user **requires** `locationId`; BFF stamps `region_id` from Region→Location. Patient email/phone match is filtered to that region. Scoped users: `locationId` must map to their home region (or be unmapped). |
+| **Region stamp** | All-regions service user **requires** `locationId`; BFF stamps `region_id` from the first Region→Location link (by name). Patient email/phone match is filtered to that region. Scoped users: `locationId` must include their home region among Region→Location links (or be unmapped). One Location may link to several Regions. |
 | **Idempotency** | Same key + same slot payload replays ids; same key + different payload → 409. |
 | **Slot validation** | Create rejects past starts, duration mismatch vs `service.duration_minutes`, practitioners who do not offer the service, and times outside an open `crm_schedule` intake window. |
 | **Draft holds** | CoreEngine stores **confirmed** appointments only; capacity hold until email confirm lives in the hub. |

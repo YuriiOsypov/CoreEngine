@@ -7,7 +7,13 @@ import {
   createRecord,
   findManyRecords,
   findOneRecord,
+  updateRecord,
 } from '../adapters/recordsAdapter.js'
+import {
+  bookingAppointmentName,
+  parseScheduleInstant,
+  resolveOrgTimeZone,
+} from '../booking/bookingTime.js'
 import type { MeUser } from '../adapters/usersAdapter.js'
 import { resolveMeFromBookingApiKey } from '../booking/bookingAuth.js'
 import {
@@ -19,6 +25,7 @@ import {
   BOOKING_AUTH_WINDOW_MS,
   bookingAuthRateLimitKey,
   intervalContained,
+  SCHEDULE_WALL_QUERY_PAD_MS,
 } from '../booking/bookingGuards.js'
 import { withBookingPractitionerLock } from '../booking/bookingLock.js'
 import {
@@ -26,7 +33,12 @@ import {
   isAppointmentOverlapConstraintError,
   patientMatchRegionSql,
 } from '../booking/bookingMatch.js'
-import { resolveRegionIdForLocation } from '../booking/bookingRegions.js'
+import {
+  locationAllowedForRegion,
+  resolveRegionContactsByIds,
+  resolveRegionContactsByLocationIds,
+  resolveRegionIdForLocation,
+} from '../booking/bookingRegions.js'
 import { fkIdFromValue } from '../adapters/records/relations.js'
 import {
   rateLimitConsume,
@@ -57,6 +69,24 @@ function recordName(row: Record<string, unknown>): string {
   const name = row.name ?? row.title ?? row.label
   if (typeof name === 'string' && name.trim()) return name.trim()
   return String(row.id ?? '')
+}
+
+/** Split booking full name into patient first/last for Display Template. */
+function splitPatientName(fullName: string): {
+  first_name: string
+  last_name: string
+} {
+  const parts = fullName.trim().split(/\s+/).filter(Boolean)
+  if (parts.length === 0) {
+    return { first_name: fullName, last_name: fullName }
+  }
+  if (parts.length === 1) {
+    return { first_name: parts[0]!, last_name: parts[0]! }
+  }
+  return {
+    first_name: parts.slice(0, -1).join(' '),
+    last_name: parts[parts.length - 1]!,
+  }
 }
 
 /** Simple `{{field}}` display-template render (entity Display Template). */
@@ -207,28 +237,75 @@ async function intakeCoversSlot(options: {
   practitionerId: string
   startsAt: Date
   endsAt: Date
+  timeZone: string
 }): Promise<boolean> {
+  // Pad the raw SQL window: stored walls are clock-face UTC, slot times are
+  // org-TZ-converted (08:00 wall → 07:00Z in Rome).
+  const padStart = new Date(
+    options.startsAt.getTime() - SCHEDULE_WALL_QUERY_PAD_MS,
+  )
+  const padEnd = new Date(options.endsAt.getTime() + SCHEDULE_WALL_QUERY_PAD_MS)
   const slots = await findManyRecords('crm_schedule', {
     filter: {
       _and: [
         { provider: { _eq: options.practitionerId } },
         { type: { _eq: 'intake' } },
-        { date_start: { _lte: options.startsAt.toISOString() } },
-        { date_end: { _gte: options.endsAt.toISOString() } },
+        { date_start: { _lt: padEnd.toISOString() } },
+        { date_end: { _gt: padStart.toISOString() } },
       ],
     },
     fields: ['id', 'date_start', 'date_end'],
-    limit: 20,
+    limit: 50,
     access: { me: options.me },
   })
   return slots.nodes.some((n) =>
     intervalContained(
-      new Date(String(n.date_start)),
-      new Date(String(n.date_end)),
+      parseScheduleInstant(n.date_start, options.timeZone),
+      parseScheduleInstant(n.date_end, options.timeZone),
       options.startsAt,
       options.endsAt,
     ),
   )
+}
+
+function isBlankNamePart(value: unknown): boolean {
+  const text = value == null ? '' : String(value).trim()
+  // Treat punctuation-only leftovers (e.g. ".") as blank for hydrate.
+  return !text || /^[.,;:\-–—_/\\]+$/.test(text)
+}
+
+/**
+ * Trusted hub payload wins for Display Template fields.
+ * Older rows may have empty / punctuation-only / single-token leftovers
+ * (UI showed ". Yuri" when last_name was "." and first_name was "Yuri").
+ */
+async function hydratePatientNameFields(options: {
+  me: MeUser
+  patientId: string
+  fullName: string
+}): Promise<void> {
+  const { first_name, last_name } = splitPatientName(options.fullName)
+  if (!first_name && !last_name) return
+  const existing = await findOneRecord(
+    'patient',
+    options.patientId,
+    ['id', 'first_name', 'last_name'],
+    { me: options.me },
+  )
+  if (!existing) return
+  const patch: Record<string, unknown> = {}
+  const curFirst = String(existing.first_name ?? '').trim()
+  const curLast = String(existing.last_name ?? '').trim()
+  if (first_name && (isBlankNamePart(curFirst) || curFirst !== first_name)) {
+    patch.first_name = first_name
+  }
+  if (last_name && (isBlankNamePart(curLast) || curLast !== last_name)) {
+    patch.last_name = last_name
+  }
+  if (Object.keys(patch).length === 0) return
+  await updateRecord('patient', options.patientId, patch, ['id'], {
+    access: { me: options.me },
+  })
 }
 
 async function requireBookingMe(
@@ -261,9 +338,24 @@ async function requireBookingMe(
 }
 
 export async function registerBookingRestApi(app: FastifyInstance): Promise<void> {
+  /** Org clock for ScheduleEngine confirm/email labels (matches Company Information). */
+  app.get('/api/v1/booking/meta', async (request, reply) => {
+    const me = await requireBookingMe(request, reply)
+    if (!me) return
+    return { timeZone: await resolveOrgTimeZone() }
+  })
+
   app.get('/api/v1/booking/locations', async (request, reply) => {
     const me = await requireBookingMe(request, reply)
     if (!me) return
+    const scope = await resolveRegionScope(me)
+    if (scope.mode === 'deny') {
+      return reply.status(403).send({ error: 'Region scope denied' })
+    }
+    const q = request.query as { regionId?: string; preferredRegionId?: string }
+    const filterRegionId = q.regionId?.trim() || undefined
+    // Prefer practitioner / explicit region Contact when several regions share a Location.
+    const queryPreferredRegionId = q.preferredRegionId?.trim() || undefined
     // Catalog Location is assigned FROM Region (app_regions.location), not the reverse.
     const linked = await query<{
       location_id: string
@@ -274,7 +366,13 @@ export async function registerBookingRestApi(app: FastifyInstance): Promise<void
        FROM public.app_regions r
        WHERE r.location IS NOT NULL
          AND r.is_active = true
+         AND ($1::uuid IS NULL OR r.id = $1::uuid)
        GROUP BY r.location`,
+      [
+        scope.mode === 'scoped'
+          ? scope.regionId
+          : filterRegionId || null,
+      ],
     )
     if (!linked.length) return { items: [] }
 
@@ -282,23 +380,38 @@ export async function registerBookingRestApi(app: FastifyInstance): Promise<void
     const regionIdsByLocation = new Map(
       linked.map((row) => [row.location_id, row.region_ids ?? []]),
     )
-    const result = await findManyRecords('location', {
-      filter: {
-        _and: [{ active: { _eq: true } }, { id: { _in: locationIds } }],
-      },
-      fields: ['id', 'name', 'active'],
-      limit: 500,
-      access: { me },
-    })
+    // Prefer scoped → practitioner/query preferred → filter region for Contact.
+    const preferredRegionId =
+      scope.mode === 'scoped'
+        ? scope.regionId
+        : queryPreferredRegionId || filterRegionId || null
+    const [result, contactsByLocation] = await Promise.all([
+      findManyRecords('location', {
+        filter: {
+          _and: [{ active: { _eq: true } }, { id: { _in: locationIds } }],
+        },
+        fields: ['id', 'name', 'active'],
+        limit: 500,
+        access: { me },
+      }),
+      resolveRegionContactsByLocationIds(locationIds, preferredRegionId),
+    ])
     return {
       items: result.nodes.map((n) => {
         const id = String(n.id)
+        const regionIds = regionIdsByLocation.get(id) ?? []
+        const contact = contactsByLocation.get(id)
         return {
           id,
           name: recordName(n),
-          region_ids: regionIdsByLocation.get(id) ?? [],
-          // First linked region (portal / stamp helper); prefer explicit Region→Location.
-          region_id: (regionIdsByLocation.get(id) ?? [])[0] ?? null,
+          region_ids: regionIds,
+          // Prefer the region that supplied Contact; else first linked id.
+          region_id: contact?.regionId ?? regionIds[0] ?? null,
+          // Region Contact (phone / email / address) for ScheduleEngine confirm + email.
+          phone: contact?.phone ?? null,
+          email: contact?.email ?? null,
+          address: contact?.address ?? null,
+          region_name: contact?.regionName ?? null,
         }
       }),
     }
@@ -405,18 +518,32 @@ export async function registerBookingRestApi(app: FastifyInstance): Promise<void
     const [result, template] = await Promise.all([
       findManyRecords('practitioner', {
         filter: Object.keys(filter).length ? filter : null,
-        fields: ['id', 'name', 'profile_id', 'specialty'],
+        fields: ['id', 'name', 'profile_id', 'specialty', 'region_id'],
         limit: 500,
         access: { me },
       }),
       entityDisplayTemplate('practitioner'),
     ])
+    const regionIds = result.nodes
+      .map((n) => fkIdFromValue(n.region_id))
+      .filter((id): id is string => Boolean(id))
+    const contactsByRegion = await resolveRegionContactsByIds(regionIds)
     return {
-      items: result.nodes.map((n) => ({
-        id: String(n.id),
-        name: catalogLabel(n, template),
-        profile_id: n.profile_id ?? null,
-      })),
+      items: result.nodes.map((n) => {
+        const regionId = fkIdFromValue(n.region_id)
+        const contact = regionId ? contactsByRegion.get(regionId) : undefined
+        return {
+          id: String(n.id),
+          name: catalogLabel(n, template),
+          profile_id: n.profile_id ?? null,
+          region_id: regionId ?? null,
+          region_name: contact?.regionName ?? null,
+          // Region Contact for ScheduleEngine confirm / email (practitioner home region).
+          phone: contact?.phone ?? null,
+          email: contact?.email ?? null,
+          address: contact?.address ?? null,
+        }
+      }),
     }
   })
 
@@ -454,16 +581,31 @@ export async function registerBookingRestApi(app: FastifyInstance): Promise<void
       practitionerId,
     })
     if (!practitionerIds.length) {
-      return { openWindows: [], busy: [], durationMinutes, truncated: false }
+      return {
+        openWindows: [],
+        busy: [],
+        durationMinutes,
+        truncated: false,
+        timeZone: await resolveOrgTimeZone(),
+      }
     }
 
+    const timeZone = await resolveOrgTimeZone()
+    // Widen schedule query: raw walls are clock-face UTC; converted instants shift
+    // by org offset. Hold re-check uses a ±1 minute range and must still hit rows.
+    const scheduleRangeStart = new Date(
+      rangeStart.getTime() - SCHEDULE_WALL_QUERY_PAD_MS,
+    )
+    const scheduleRangeEnd = new Date(
+      rangeEnd.getTime() + SCHEDULE_WALL_QUERY_PAD_MS,
+    )
     const slots = await findManyRecords('crm_schedule', {
       filter: {
         _and: [
           { provider: { _in: practitionerIds } },
           { type: { _eq: 'intake' } },
-          { date_start: { _lt: rangeEnd.toISOString() } },
-          { date_end: { _gt: rangeStart.toISOString() } },
+          { date_start: { _lt: scheduleRangeEnd.toISOString() } },
+          { date_end: { _gt: scheduleRangeStart.toISOString() } },
         ],
       },
       fields: ['id', 'provider', 'date_start', 'date_end', 'type'],
@@ -495,10 +637,14 @@ export async function registerBookingRestApi(app: FastifyInstance): Promise<void
       .map((n) => {
         const pid = fkIdFromValue(n.provider)
         if (!pid) return null
+        const start = parseScheduleInstant(n.date_start, timeZone)
+        const end = parseScheduleInstant(n.date_end, timeZone)
+        // Keep windows that overlap the caller range after TZ conversion.
+        if (!(start < rangeEnd && end > rangeStart)) return null
         return {
           practitionerId: pid,
-          start: new Date(String(n.date_start)).toISOString(),
-          end: new Date(String(n.date_end)).toISOString(),
+          start: start.toISOString(),
+          end: end.toISOString(),
         }
       })
       .filter(Boolean)
@@ -519,7 +665,7 @@ export async function registerBookingRestApi(app: FastifyInstance): Promise<void
       slots.nodes.length >= AVAILABILITY_ROW_LIMIT ||
       appointments.nodes.length >= AVAILABILITY_ROW_LIMIT
 
-    return { openWindows, busy, durationMinutes, truncated }
+    return { openWindows, busy, durationMinutes, truncated, timeZone }
   })
 
   app.post('/api/v1/booking/appointments', async (request, reply) => {
@@ -583,8 +729,15 @@ export async function registerBookingRestApi(app: FastifyInstance): Promise<void
         .send({ error: 'Practitioner does not offer this service' })
     }
 
+    const timeZone = await resolveOrgTimeZone()
     if (
-      !(await intakeCoversSlot({ me, practitionerId, startsAt, endsAt }))
+      !(await intakeCoversSlot({
+        me,
+        practitionerId,
+        startsAt,
+        endsAt,
+        timeZone,
+      }))
     ) {
       return reply
         .status(400)
@@ -611,8 +764,11 @@ export async function registerBookingRestApi(app: FastifyInstance): Promise<void
     } else if (scope.mode === 'scoped' && scope.regionId) {
       matchRegionId = scope.regionId
       if (locationId) {
-        const mapped = await resolveRegionIdForLocation(locationId)
-        if (mapped && mapped !== scope.regionId) {
+        const allowed = await locationAllowedForRegion(
+          locationId,
+          scope.regionId,
+        )
+        if (!allowed) {
           return reply.status(400).send({
             error: 'locationId is outside your region',
           })
@@ -623,10 +779,12 @@ export async function registerBookingRestApi(app: FastifyInstance): Promise<void
     }
 
     // Idempotent replay (unique index also covers concurrent same-key creates)
+    const appointmentName = bookingAppointmentName(name, startsAt, timeZone)
     const existingByKey = await findManyRecords('appointment', {
       filter: { booking_idempotency_key: { _eq: idempotencyKey } },
       fields: [
         'id',
+        'name',
         'patient_id',
         'booking_idempotency_key',
         'practitioner_id',
@@ -657,6 +815,8 @@ export async function registerBookingRestApi(app: FastifyInstance): Promise<void
       return {
         appointmentId: String(row.id),
         patientId: String(row.patient_id ?? ''),
+        appointmentName:
+          String(row.name || '').trim() || appointmentName,
       }
     }
 
@@ -702,20 +862,25 @@ export async function registerBookingRestApi(app: FastifyInstance): Promise<void
         patientId = await findPatientIdByPhone(phone, matchRegionId)
       }
       if (!patientId) {
+        const { first_name, last_name } = splitPatientName(name)
         const createdPatient = await createRecord(
           'patient',
-          { name, phone, email, ...regionStamp },
+          { name, first_name, last_name, phone, email, ...regionStamp },
           ['id'],
           { access: { me } },
         )
         patientId = String(createdPatient.id)
+      } else {
+        // Matched rows from older bookings may only have system `name` (0002);
+        // hydrate Display Template fields from the trusted hub payload.
+        await hydratePatientNameFields({ me, patientId, fullName: name })
       }
 
       try {
         const created = await createRecord(
           'appointment',
           {
-            name: `${name} @ ${startsAt.toISOString()}`,
+            name: appointmentName,
             starts_at: startsAt.toISOString(),
             ends_at: endsAt.toISOString(),
             patient_id: patientId,
@@ -726,12 +891,14 @@ export async function registerBookingRestApi(app: FastifyInstance): Promise<void
             ...(locationId ? { location_id: locationId } : {}),
             ...regionStamp,
           },
-          ['id', 'patient_id'],
+          ['id', 'patient_id', 'name'],
           { access: { me } },
         )
         return {
           appointmentId: String(created.id),
           patientId,
+          appointmentName:
+            String(created.name || '').trim() || appointmentName,
         }
       } catch (error) {
         if (isAppointmentOverlapConstraintError(error)) {
@@ -744,6 +911,7 @@ export async function registerBookingRestApi(app: FastifyInstance): Promise<void
             filter: { booking_idempotency_key: { _eq: idempotencyKey } },
             fields: [
               'id',
+              'name',
               'patient_id',
               'practitioner_id',
               'service_id',
@@ -773,6 +941,8 @@ export async function registerBookingRestApi(app: FastifyInstance): Promise<void
             return {
               appointmentId: String(row.id),
               patientId: String(row.patient_id ?? patientId),
+              appointmentName:
+                String(row.name || '').trim() || appointmentName,
             }
           }
         }

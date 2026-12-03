@@ -1,11 +1,32 @@
 -- Prevent double-booking the same practitioner across booking API and UI.
 -- Requires btree_gist for equality on text practitioner_id alongside tstzrange.
 -- Partial: soft-deleted and canceled rows do not block the slot.
+-- Local Supabase-style Postgres often demotes `postgres` (not superuser); CREATE
+-- EXTENSION needs supabase_admin — see docs/upgrading.md / docs/hasura notes.
 
-CREATE EXTENSION IF NOT EXISTS btree_gist;
+DO $ext$
+BEGIN
+  CREATE EXTENSION IF NOT EXISTS btree_gist;
+EXCEPTION
+  WHEN insufficient_privilege THEN
+    NULL;
+  WHEN OTHERS THEN
+    -- e.g. SQLSTATE 42501 "permission denied for language c"
+    IF SQLSTATE = '42501' THEN
+      NULL;
+    ELSE
+      RAISE;
+    END IF;
+END
+$ext$;
 
 DO $$
 BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'btree_gist') THEN
+    RAISE EXCEPTION
+      'appointment_no_overlap: extension btree_gist missing — create it as a superuser (local: psql -U supabase_admin -c "CREATE EXTENSION IF NOT EXISTS btree_gist"), then re-run registry:migrate';
+  END IF;
+
   IF to_regclass('crm_schema.appointment') IS NULL THEN
     RAISE NOTICE 'appointment_no_overlap: crm_schema.appointment missing — skip';
     RETURN;

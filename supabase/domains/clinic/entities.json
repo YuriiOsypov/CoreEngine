@@ -5,7 +5,7 @@
       "label": "Patient",
       "icon": "personal_injury",
       "group": "Clinic",
-      "displayTemplate": "{{last_name}} {{first_name}}",
+      "displayTemplate": "{{first_name}} {{last_name}}",
       "fields": [
         {
           "apiName": "last_name",
