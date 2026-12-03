@@ -73,6 +73,7 @@ import { registerBookingRestApi } from './rest/bookingApi.js'
 import { registerMcpApi } from './rest/mcpApi.js'
 import { registerMcpCredentialsApi } from './rest/mcpCredentialsApi.js'
 import { registerMcpPendingActionsApi } from './rest/mcpPendingActionsApi.js'
+import { registerEnginesApi } from './rest/enginesApi.js'
 import { registerSnapshotApi } from './rest/snapshotApi.js'
 import { healthBody } from './snapshot/environment.js'
 import { describePlatformMail } from './mail/platformMail.js'
@@ -855,6 +856,7 @@ await registerBookingRestApi(app)
 await registerMcpCredentialsApi(app)
 await registerMcpPendingActionsApi(app)
 await registerSnapshotApi(app)
+await registerEnginesApi(app)
 await registerMcpApi(app)
 
 async function start() {

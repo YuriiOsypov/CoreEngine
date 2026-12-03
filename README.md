@@ -81,9 +81,9 @@ What each starter includes, compliance posture for Clinic/Pricing, vertical matr
 
 ---
 
-## Environment manager (sandbox ↔ production)
+## EnvironmentEngine (sandbox ↔ production)
 
-Git packs are for cold starts. Day-to-day promote uses two databases and the sibling **[`coreEngine-env`](../coreEngine-env)** tool ([GitHub](https://github.com/YuriiOsypov/CoreEngine-env)):
+Git packs are for cold starts. Day-to-day promote uses two databases and the sibling **EnvironmentEngine** tool ([`CoreEngine-env`](../CoreEngine-env), [GitHub](https://github.com/YuriiOsypov/CoreEngine-env)). CoreEngine keeps the snapshot API; the sibling owns seed / diff / deploy and never opens Postgres.
 
 1. **Seed sandbox** — copy production configuration (DDL, permissions, automations, tasks, layouts, reports, document templates). Optionally copy selected business objects (e.g. `item_group`, `variant`, `item`) with FK remap.
 2. **Change in sandbox** — edit Setup as usual. With `APP_ENV=sandbox`, the header shows an inline Sandbox label next to the app name.
@@ -92,7 +92,7 @@ Git packs are for cold starts. Day-to-day promote uses two databases and the sib
 BFF endpoints and apply order: [`docs/environment-snapshot.md`](docs/environment-snapshot.md). Quick start for the tool:
 
 ```bash
-cd ../coreEngine-env
+cd ../CoreEngine-env
 cp .env.example .env   # PRODUCTION_URL, SANDBOX_URL, admin tokens or login
 npm install
 npm run ui             # http://127.0.0.1:4100
@@ -115,7 +115,8 @@ npm run ui             # http://127.0.0.1:4100
 | [`docs/activepieces/README.md`](docs/activepieces/README.md) | Activepieces (MIT) — minimal Compose (`restart: always`); headless seed `registry:seed-activepieces-flows` (CE JWT + project variables; no Platform API keys) |
 | [`docs/n8n-bff-flows.md`](docs/n8n-bff-flows.md) | Setup → External Flows + GraphQL write-back (n8n / Activepieces) |
 | [`docs/mcp.md`](docs/mcp.md) | Opt-in BFF MCP: `ce_mcp_…` (default read), which writes need approval, prompt-injection warning, FLS, HTTPS, in-process rate limit |
-| [`docs/environment-snapshot.md`](docs/environment-snapshot.md) | Environment manager: snapshot API, `APP_ENV=sandbox`, sibling `coreEngine-env` (seed / diff / config-only deploy) |
+| [`docs/engines.md`](docs/engines.md) | Optional Engines (Schedule / Archive / Environment); Setup → Engines catalog |
+| [`docs/environment-snapshot.md`](docs/environment-snapshot.md) | EnvironmentEngine: BFF snapshot API, `APP_ENV=sandbox`, sibling `CoreEngine-env` (seed / diff / config-only deploy) |
 | [`docs/booking-connector.md`](docs/booking-connector.md) | ScheduleEngine `/api/v1/booking/*` — enable, region stamp, **limitations** (trusted hub, advisory lock, caps) |
 | [`docs/upgrading.md`](docs/upgrading.md) | Pull → migrate → rebuild; Regions Default backfill + admin all-regions grant; region profile / composite indexes |
 | [`docs/backup-restore.md`](docs/backup-restore.md) | Postgres dump / restore |
@@ -128,4 +129,5 @@ npm run ui             # http://127.0.0.1:4100
 **DocEngine:** [docengine.pro](https://docengine.pro/) · [docs](https://docengine.pro/docs) · pins / CI notes in [`docs/generate-document-api.md`](docs/generate-document-api.md).  
 **External Flows:** [`docs/n8n-bff-flows.md`](docs/n8n-bff-flows.md) · SSRF / secret key rotation in [`docs/security.md`](docs/security.md).  
 **MCP:** [`docs/mcp.md`](docs/mcp.md).  
-**Environment manager:** [`docs/environment-snapshot.md`](docs/environment-snapshot.md) · sibling [`coreEngine-env`](../coreEngine-env) (`npm run ui`).
+**Engines:** [`docs/engines.md`](docs/engines.md) · Setup → Engines.  
+**EnvironmentEngine:** [`docs/environment-snapshot.md`](docs/environment-snapshot.md) · sibling [`CoreEngine-env`](../CoreEngine-env) (`npm run ui`).

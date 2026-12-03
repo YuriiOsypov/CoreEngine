@@ -975,7 +975,7 @@ onMounted(() => {
                   hintTooltip(
                     t(
                       'setup.entityParameters.archiveWhenHint',
-                      'Array of { field, operator, value } like automations. Example: [{ \"field\": \"stage\", \"operator\": \"eq\", \"value\": \"Closed Won\" }]',
+                      'Array of { field, operator, value } like automations. Example: [{ field: stage, operator: eq, value: Closed Won }]',
                     ),
                   )
                 "
@@ -1056,7 +1056,7 @@ onMounted(() => {
                     'Fields (comma-separated)',
                   )
                 "
-                @update:model-value="(v: string) => setIncludeFields(inc, v)"
+                @update:model-value="(v) => setIncludeFields(inc, v ?? '')"
               />
               <div
                 v-if="inc.kind === 'documents'"

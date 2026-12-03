@@ -346,6 +346,7 @@ const messages = {
       groupUsers: 'Users',
       groupUi: 'User Interface',
       groupAutomation: 'Automation',
+      groupEngines: 'Engines',
       groupData: 'Data',
       groupProjects: 'Projects',
       noMatches: 'No matching Setup pages.',
@@ -455,8 +456,38 @@ const messages = {
     tasksTab: 'Tasks',
     flowsTab: 'External Flows',
     mcpTab: 'MCP',
+    enginesTab: 'Engines',
     archivedTab: 'Archived records',
     configAuditTab: 'Config audit',
+    engines: {
+      title: 'Engines',
+      subtitle:
+        'Optional sibling products. CoreEngine keeps the contracts; each Engine runs separately.',
+      adminRequired: 'Administrator access is required to view Engines.',
+      loading: 'Loading Engines…',
+      loadError: 'Failed to load Engines status',
+      statusConfigured: 'Configured',
+      statusNotConfigured: 'Not configured',
+      siblingRepo: 'Sibling repo',
+      scheduleTitle: 'ScheduleEngine',
+      scheduleHint:
+        'Public booking hub. Enable on this BFF with BOOKING_API_KEY and BOOKING_SERVICE_USER_ID, then point ScheduleEngine at /api/v1/booking/*.',
+      bookingKeyOn: 'Booking API key is set',
+      bookingKeyOff: 'Booking API key is not set',
+      bookingUserOn: 'Booking service user id is set',
+      bookingUserOff: 'Booking service user id is not set',
+      openSchedule: 'Open Schedule (company slots)',
+      archiveTitle: 'ArchiveEngine',
+      archiveHint:
+        'Cold archive to ClickHouse. Configure per object under Object Manager → Entity parameters → ArchiveEngine. Soft-delete purge is separate (Archived records).',
+      archiveEnabledCount: '{count} object(s) enabled',
+      openObjects: 'Open Object Manager',
+      environmentTitle: 'EnvironmentEngine',
+      environmentHint:
+        'Seed / diff / config-only deploy between production and sandbox. Run the sibling tool (CoreEngine-env); never store the other env’s admin token in this app.',
+      envSandbox: 'This install: Sandbox',
+      envProduction: 'This install: Production',
+    },
     mcp: {
       title: 'MCP',
       subtitle:

@@ -51,7 +51,7 @@ npm run platform:apply-pack -- my_ops
 
 Copy a shipped folder under `supabase/domains/` as a template, register the id in provision allow-lists, and keep industry tables out of kernel SQL — details in [`domain-packs.md`](./domain-packs.md#building-your-own-pack).
 
-Day-to-day promote between sandbox and production (config snapshot, no business-row deploy): [`environment-snapshot.md`](./environment-snapshot.md).
+Day-to-day promote between sandbox and production (EnvironmentEngine; config snapshot, no business-row deploy): [`environment-snapshot.md`](./environment-snapshot.md).
 
 ## 5. Upgrade the install
 

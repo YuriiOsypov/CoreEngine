@@ -5,6 +5,8 @@ Cold archive for completed CoreEngine records lives in a **separate sibling proj
 - Local: `../ArchiveEngine` (next to this repo)
 - GitHub: [YuriiOsypov/ArchiveEngine](https://github.com/YuriiOsypov/ArchiveEngine)
 
+Discoverable in **Setup → Engines** (objects with `archive.enabled`). Full contract family: [`engines.md`](./engines.md).
+
 **Do not** implement ClickHouse workers or cold blob storage inside CoreEngine. This repo only:
 
 1. Stores admin archive config on entities (`backend_config.archive`) — **Setup → Entity parameters → ArchiveEngine**

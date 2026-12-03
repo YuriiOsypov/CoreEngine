@@ -66,6 +66,11 @@ const configRoutes: RouteRecordRaw[] = [
         component: () => import('@/modules/config/pages/McpCredentialsSetupPage.vue'),
       },
       {
+        path: 'engines',
+        name: 'setup-engines',
+        component: () => import('@/modules/config/pages/EnginesSetupPage.vue'),
+      },
+      {
         path: 'connections',
         redirect: '/setup/external-flows',
       },

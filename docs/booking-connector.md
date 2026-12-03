@@ -1,6 +1,6 @@
 # ScheduleEngine booking connector
 
-CoreEngine exposes a narrow REST surface for the self-hosted [ScheduleEngine](https://github.com/YuriiOsypov/ScheduleEngine) hub.
+CoreEngine exposes a narrow REST surface for the self-hosted [ScheduleEngine](https://github.com/YuriiOsypov/ScheduleEngine) hub. Discoverable in **Setup → Engines** (booking env configured or not). Family overview: [`engines.md`](./engines.md).
 
 ## Enable
 

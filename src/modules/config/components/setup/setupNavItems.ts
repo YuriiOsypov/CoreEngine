@@ -168,6 +168,20 @@ export const SETUP_NAV_GROUPS: SetupNavGroupDef[] = [
     ],
   },
   {
+    id: 'engines',
+    labelKey: 'setup.nav.groupEngines',
+    defaultLabel: 'Engines',
+    items: [
+      {
+        id: 'engines',
+        labelKey: 'setup.enginesTab',
+        defaultLabel: 'Engines',
+        to: '/setup/engines',
+        adminOnly: true,
+      },
+    ],
+  },
+  {
     id: 'data',
     labelKey: 'setup.nav.groupData',
     defaultLabel: 'Data',
@@ -267,6 +281,9 @@ export function isSetupNavItemActive(path: string, itemTo: string): boolean {
   }
   if (itemTo === '/setup/mcp') {
     return path.startsWith('/setup/mcp')
+  }
+  if (itemTo === '/setup/engines') {
+    return path.startsWith('/setup/engines')
   }
   if (itemTo === '/setup/archived') {
     return path.startsWith('/setup/archived')

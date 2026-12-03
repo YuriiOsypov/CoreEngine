@@ -3,13 +3,14 @@
 Active product/ops docs belong here.
 
 - [Features & capability overview](./features.md)
+- [Engines](./engines.md) — optional sibling plugins (Schedule / Archive / Environment); Setup → Engines
 - [ArchiveEngine](./archive-engine.md) — sibling cold archive (ClickHouse); not inside this repo
 - [Fields & list search](./fields-and-search.md) — String vs Text, Indexed vs Postgres full-text (GIN)
 - [Vertical domain packs](./domain-packs.md) — shipped packs, industry matrix, apply/export, fork guide
 - [Security model](./security.md) — auth, ACL, FLS, owner RLS, Teams peer read, Regions (DB identity, fail closed), deployment checklist
 - [Compliance posture](./compliance-posture.md) — audit / retention / encryption (not a GDPR/HIPAA certification)
 - [MCP server](./mcp.md) — Claude/Cursor tools (`/api/v1/mcp`); default read scope; retry/schema approvals vs immediate record writes; prompt-injection warning; in-process rate limit
-- [Environment manager](./environment-snapshot.md) — sandbox ↔ production snapshot API + sibling `coreEngine-env` (seed / diff / config-only deploy)
+- [EnvironmentEngine](./environment-snapshot.md) — sibling sandbox ↔ production ops (`CoreEngine-env`); BFF keeps snapshot API
 - [Setup & development](./setup.md) — Docker, local npm, env, scripts, CI |
 - [OIDC SSO](./oidc-sso.md) — external IdP (Keycloak, Auth0, Entra, …)
 - [n8n ↔ BFF flows](./n8n-bff-flows.md) — webhook trigger + GraphQL write-back (`target=n8n` → `/webhook/ce-{key}`; `target=activepieces` → `/api/v1/webhooks/{flowId}`)

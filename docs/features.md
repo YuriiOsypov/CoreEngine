@@ -42,7 +42,7 @@ Product surface for operators and implementers. For security layers see [`securi
 
 - Scheduler palette block: resources + events, day/week calendars, drag create/move, availability against `crm_schedule` slots.
 - **Setup → Schedule** — work-time templates and **Generate slots** (`generate_slots` job).
-- **Public booking (ScheduleEngine)** — optional self-hosted hub + `/api/v1/booking/*` connector; hub holds + email confirm. Trusted-hub only (static API key, patient match returns ids). Slot checks + per-practitioner advisory lock; no GiST exclusion yet. Limitations: [`booking-connector.md`](./booking-connector.md#limitations-shipped).
+- **Public booking (ScheduleEngine)** — optional sibling Engine + `/api/v1/booking/*` connector; hub holds + email confirm. Discoverable in **Setup → Engines**. Trusted-hub only (static API key, patient match returns ids). Slot checks + per-practitioner advisory lock; no GiST exclusion yet. Limitations: [`booking-connector.md`](./booking-connector.md#limitations-shipped). Family: [`engines.md`](./engines.md).
 
 ## Projects
 
@@ -67,8 +67,8 @@ Product surface for operators and implementers. For security layers see [`securi
 
 ## Cold archive (ArchiveEngine)
 
-- Completed parents (orders, POs, work orders, …) copy to sibling **[ArchiveEngine](./archive-engine.md)** (ClickHouse + cold blobs), configured via entity `backend_config.archive` (Setup UI planned).
-- Warm retention in Postgres, then purge; region-scoped history/analytics. Implementation lives in [YuriiOsypov/ArchiveEngine](https://github.com/YuriiOsypov/ArchiveEngine), not in this repo.
+- Completed parents (orders, POs, work orders, …) copy to sibling **[ArchiveEngine](./archive-engine.md)** (ClickHouse + cold blobs), configured via entity `backend_config.archive` (**Setup → Object Manager → Entity parameters**, listed on **Setup → Engines**).
+- Warm retention in Postgres, then purge; region-scoped history/analytics. Implementation lives in [YuriiOsypov/ArchiveEngine](https://github.com/YuriiOsypov/ArchiveEngine), not in this repo. Family: [`engines.md`](./engines.md).
 
 ## Documents & list reports
 
