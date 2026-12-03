@@ -25,6 +25,8 @@ Navigation apps bind by role name: Reception → Appointments home; Clinician �
 npm run platform:provision -- --domain clinic
 ```
 
+Pack apply / Schema sync also ensures the appointment GiST no-overlap constraint (`appointment_practitioner_no_overlap`) after the typed table exists — kernel migrate alone often skips it on a fresh DB.
+
 ## n8n reminders
 
 `appointment.reminder_status` (Queued / Sent / Delivered / Failed) is for receptionist-facing delivery state.

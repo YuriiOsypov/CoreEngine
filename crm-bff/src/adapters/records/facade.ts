@@ -47,6 +47,7 @@ import {
 import { applyFormulasOnWrite, stripRollupWrites } from '../../computed/applyFormulas.js'
 import { sanitizeHtmlFieldWrites } from '../../computed/sanitizeHtmlFields.js'
 import { assertStringFieldLengths } from '../../computed/assertStringFieldLengths.js'
+import { assertAppointmentTimeOrder } from '../../computed/assertAppointmentTimeOrder.js'
 import { assertListOffsetAllowed } from '../../rest/listQueryPolicy.js'
 import {
   applyAutoNumbersOnCreate,
@@ -1259,6 +1260,7 @@ export async function createRecord(
       'create',
     )
     await assertStringFieldLengths(apiName, automationResult.patch)
+    assertAppointmentTimeOrder(apiName, automationResult.patch)
     const m2a = await peelM2AAliasFields(apiName, automationResult.patch)
     const o2m = await peelO2MAliasFields(apiName, m2a.parentData)
     // Under View-as-role: owner uses sample `me.id`; Created By uses real
@@ -1413,6 +1415,17 @@ export async function updateRecord(
     'update',
   )
   await assertStringFieldLengths(apiName, automationResult.patch)
+  // Merge existing times so a partial patch still validates the resulting range.
+  assertAppointmentTimeOrder(apiName, {
+    starts_at:
+      automationResult.patch.starts_at !== undefined
+        ? automationResult.patch.starts_at
+        : existing?.starts_at,
+    ends_at:
+      automationResult.patch.ends_at !== undefined
+        ? automationResult.patch.ends_at
+        : existing?.ends_at,
+  })
   const m2a = await peelM2AAliasFields(apiName, automationResult.patch)
   const o2m = await peelO2MAliasFields(apiName, m2a.parentData)
   const parentData = await stampAuditUsers(

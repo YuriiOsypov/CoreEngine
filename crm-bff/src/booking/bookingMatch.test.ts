@@ -2,7 +2,10 @@ import { describe, expect, it } from 'vitest'
 import {
   idempotencyPayloadMatches,
   isAppointmentOverlapConstraintError,
+  normalizePhoneDigits,
   patientMatchRegionSql,
+  patientNameMatchesBooking,
+  phonesMatchNormalized,
 } from './bookingMatch.js'
 
 describe('bookingMatch', () => {
@@ -11,6 +14,10 @@ describe('bookingMatch', () => {
     expect(patientMatchRegionSql('')).toEqual({ sql: '', params: [] })
     expect(patientMatchRegionSql('reg-a')).toEqual({
       sql: ' AND region_id = $2',
+      params: ['reg-a'],
+    })
+    expect(patientMatchRegionSql('reg-a', 5)).toEqual({
+      sql: ' AND region_id = $5',
       params: ['reg-a'],
     })
   })
@@ -45,14 +52,52 @@ describe('bookingMatch', () => {
     ).toBe(false)
   })
 
-  it('recognizes exclusion constraint violations', () => {
+  it('recognizes only the appointment overlap constraint name', () => {
     expect(
       isAppointmentOverlapConstraintError(
         new Error('conflict on appointment_practitioner_no_overlap'),
       ),
     ).toBe(true)
+    expect(
+      isAppointmentOverlapConstraintError({
+        constraint: 'appointment_practitioner_no_overlap',
+      }),
+    ).toBe(true)
     expect(isAppointmentOverlapConstraintError(new Error('unique'))).toBe(
       false,
     )
+    expect(
+      isAppointmentOverlapConstraintError(new Error('exclude overlap elsewhere')),
+    ).toBe(false)
+  })
+
+  it('normalizes +39 and 0039 phone forms', () => {
+    expect(normalizePhoneDigits('+39 02 1234 5678')).toBe('390212345678')
+    expect(normalizePhoneDigits('0039 02 1234 5678')).toBe('390212345678')
+    expect(
+      phonesMatchNormalized('+39 02 12345678', '00390212345678'),
+    ).toBe(true)
+    expect(phonesMatchNormalized('0212345678', '+390212345678')).toBe(true)
+  })
+
+  it('requires name agreement for phone-only patient match', () => {
+    expect(
+      patientNameMatchesBooking(
+        { first_name: 'Ada', last_name: 'Lovelace', name: '0002' },
+        'Ada Lovelace',
+      ),
+    ).toBe(true)
+    expect(
+      patientNameMatchesBooking(
+        { first_name: 'Ada', last_name: 'Lovelace', name: '0002' },
+        'Charles Babbage',
+      ),
+    ).toBe(false)
+    expect(
+      patientNameMatchesBooking(
+        { first_name: null, last_name: null, name: 'Ada Lovelace' },
+        'Ada Lovelace',
+      ),
+    ).toBe(true)
   })
 })

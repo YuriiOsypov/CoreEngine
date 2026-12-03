@@ -145,6 +145,42 @@ export function uniqueIndexColumns(
   return cols
 }
 
+/**
+ * Optional unique fields (e.g. booking_idempotency_key) must allow many NULLs.
+ * With region-led `NULLS NOT DISTINCT`, bare `(region_id, key)` treats every
+ * `(region, NULL)` as one key — UI rows without an idempotency key then block
+ * index create / inserts. Partial `field IS NOT NULL` keeps uniqueness only when set.
+ */
+export function uniqueValueNotNullPredicates(group: EntityUniqueGroup): string[] {
+  return group.fields
+    .filter(
+      (field) =>
+        field !== 'region_id' && /^[a-zA-Z_][a-zA-Z0-9_]*$/.test(field),
+    )
+    .map((field) => `${quoteIdent(field)} IS NOT NULL`)
+}
+
+/** True when an existing indexdef is missing per-field IS NOT NULL predicates. */
+export function uniqueIndexMissingNullPredicates(
+  indexDef: string | null | undefined,
+  group: EntityUniqueGroup,
+): boolean {
+  if (!indexDef) return true
+  const def = indexDef.toLowerCase()
+  for (const field of group.fields) {
+    if (field === 'region_id') continue
+    if (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(field)) continue
+    const bare = field.toLowerCase()
+    if (
+      !def.includes(`${bare} is not null`) &&
+      !def.includes(`"${bare}" is not null`)
+    ) {
+      return true
+    }
+  }
+  return false
+}
+
 /** Build CREATE UNIQUE INDEX SQL for a typed CRM table (partial: non-archived). */
 export function buildUniqueIndexSql(
   entityApiName: string,
@@ -166,14 +202,17 @@ export function buildUniqueIndexSql(
   // leading region_id would weaken uniqueness for legacy/system null regions.
   const nullsClause = options?.includeRegionId ? ' NULLS NOT DISTINCT' : ''
   const archive = options?.archive ?? 'deleted'
-  const statusPredicate =
-    archive === 'deleted'
-      ? `\n    WHERE is_deleted IS NOT TRUE`
-      : archive === 'status'
-        ? `\n    WHERE status IS DISTINCT FROM 'archived'`
-        : ''
+  const predicates: string[] = []
+  if (archive === 'deleted') predicates.push('is_deleted IS NOT TRUE')
+  else if (archive === 'status') {
+    predicates.push(`status IS DISTINCT FROM 'archived'`)
+  }
+  predicates.push(...uniqueValueNotNullPredicates(group))
+  const whereSql = predicates.length
+    ? `\n    WHERE ${predicates.join(' AND ')}`
+    : ''
   return `CREATE UNIQUE INDEX IF NOT EXISTS ${idx}
-    ON ${relation} (${colSql})${nullsClause}${statusPredicate}`
+    ON ${relation} (${colSql})${nullsClause}${whereSql}`
 }
 
 function parsePgTextArray(value: string[] | string | null): string[] {
@@ -207,6 +246,21 @@ async function listExistingUniqueIndexColumns(
   return new Map(
     rows.map((row) => [row.indexname, parsePgTextArray(row.cols)]),
   )
+}
+
+async function listExistingUniqueIndexDefs(
+  schema: string,
+  table: string,
+): Promise<Map<string, string>> {
+  const rows = await query<{ indexname: string; indexdef: string }>(
+    `SELECT indexname, indexdef
+     FROM pg_indexes
+     WHERE schemaname = $1
+       AND tablename = $2
+       AND indexname LIKE 'uq_%'`,
+    [schema, table],
+  )
+  return new Map(rows.map((row) => [row.indexname, row.indexdef]))
 }
 
 export async function listExistingUniqueIndexNames(
@@ -288,6 +342,7 @@ export async function planUniqueIndexActions(
 
   const existing = await listExistingUniqueIndexNames(entityApiName, schema)
   const existingColumns = await listExistingUniqueIndexColumns(schema, table)
+  const existingDefs = await listExistingUniqueIndexDefs(schema, table)
   const actions: UniqueIndexAction[] = []
 
   for (const indexName of existing) {
@@ -303,7 +358,12 @@ export async function planUniqueIndexActions(
   for (const [indexName, { group, sql }] of desired) {
     const wanted = uniqueIndexColumns(group, includeRegionId).join(',')
     const current = existingColumns.get(indexName)
-    if (current && current.join(',') === wanted) continue
+    const columnsMatch = Boolean(current && current.join(',') === wanted)
+    const whereOk = !uniqueIndexMissingNullPredicates(
+      existingDefs.get(indexName),
+      group,
+    )
+    if (columnsMatch && whereOk) continue
     if (current) {
       actions.push({
         type: 'DROP_UNIQUE_INDEX',

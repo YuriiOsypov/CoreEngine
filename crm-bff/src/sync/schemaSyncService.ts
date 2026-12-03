@@ -290,6 +290,7 @@ export async function detectSchemaDrift(options?: {
           })
         } else if (
           action.type === 'CREATE_INDEX' ||
+          action.type === 'CREATE_CONSTRAINT' ||
           action.type === 'COERCE_FK_TEXT' ||
           action.type === 'BACKFILL_COLUMN'
         ) {

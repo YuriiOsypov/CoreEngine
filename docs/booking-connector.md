@@ -11,7 +11,7 @@ BOOKING_SERVICE_USER_ID=<app_users.backend_user_id>
 
 The service user must be allowed to read/write clinic catalog objects (`location`, `profile`, `service`, `practitioner`, `practitioner_service`, `crm_schedule`, `patient`, `appointment`) under normal object ACL + region scope.
 
-**Key ops:** rotate by changing `BOOKING_API_KEY` and restarting the BFF (one static env key; no in-app rotation API). Failed key attempts are rate-limited per client IP (`rateLimitConsume`) and logged as `booking_api_key_rejected`.
+**Key ops:** rotate by changing `BOOKING_API_KEY` and restarting the BFF (one static env key; no in-app rotation API). Failed key attempts are rate-limited per client IP in Postgres (`app_rate_limit_buckets`, shared across BFF replicas; in-process fallback if the table is missing) and logged as `booking_api_key_rejected`.
 
 ## Endpoints
 
@@ -27,7 +27,7 @@ All require `Authorization: Bearer <BOOKING_API_KEY>` (or `X-Booking-Key`).
 | POST | `/api/v1/booking/availability` | Open `crm_schedule` intake windows + busy appointments (max 31-day range; row cap 1000; may set `truncated`) |
 | POST | `/api/v1/booking/appointments` | Find/create patient; create **confirmed** appointment |
 
-Appointments use `booking_idempotency_key` (unique) and `status=confirmed`. The hub holds capacity until email confirm; CoreEngine does not store Draft booking rows for this funnel.
+Appointments use `booking_idempotency_key` (unique when set; many NULLs allowed for UI-created rows) and `status=confirmed`. The hub holds capacity until email confirm; CoreEngine does not store Draft booking rows for this funnel.
 
 **Create checks:** start not in the past; `endsAt = startsAt + service.duration_minutes`; practitioner offers the service; slot fully inside an open `crm_schedule` intake window; per-practitioner advisory lock around conflict check + insert (concurrent double-book → 409).
 
@@ -47,15 +47,15 @@ Clinic pack seeds the catalog objects — re-apply with `npm run platform:apply-
 
 ## Patient matching (trusted hub)
 
-Create matches an existing patient by **case-insensitive email**, then phone, else creates one. The response returns `patientId`, so it confirms whether a patient already exists. Acceptable when ScheduleEngine (or another trusted hub) has already verified contact; do **not** expose this API publicly without verification / captcha / OTP.
+Create matches an existing patient by **case-insensitive email**, then **normalized phone + name** (digits; `+39` / `0039` treated alike; phone-only also requires first+last or display name), else creates one. Lookup runs **before** the practitioner lock; if a brand-new patient is created and the appointment then hits the overlap constraint, that patient is soft-deleted so retries do not leave orphans. The response returns `patientId`, so it confirms whether a patient already exists. Acceptable when ScheduleEngine (or another trusted hub) has already verified contact; do **not** expose this API publicly without verification / captcha / OTP.
 
 ## Limitations (shipped)
 
 | Topic | Behavior |
 |-------|----------|
-| **Trust boundary** | Opaque static `BOOKING_API_KEY` (env). No per-call audit table beyond BFF warn logs on 401; rotate by changing env + restart. Failed attempts are IP rate-limited. |
+| **Trust boundary** | Opaque static `BOOKING_API_KEY` (env). No per-call audit table beyond BFF warn logs on 401; rotate by changing env + restart. Failed attempts are IP rate-limited in Postgres (`app_rate_limit_buckets`; migrate `202612030001`) so multi-replica BFFs share the window. |
 | **Public exposure** | Not safe as a raw public internet API: patient match returns `patientId` (existence oracle); no OTP / captcha on create. Put ScheduleEngine (or equivalent) in front with verified contact. |
-| **Double-book** | Booking API uses an **in-process** per-practitioner lock (no reserved pool client). DB constraint `appointment_practitioner_no_overlap` (GiST exclude on practitioner + time range; migrate `202612020002`) covers booking API, UI, and multi-replica. Overlap → 409. |
+| **Double-book** | Booking API uses an **in-process** per-practitioner lock (single instance only). DB constraint `appointment_practitioner_no_overlap` (GiST exclude on practitioner + time range; migrate `202612020002` + ddlSync after clinic pack) covers booking API, UI, and multi-replica. Overlap → 409. |
 | **Availability** | Range capped at **31 days**; schedule/busy queries capped at **1000** rows each (`truncated: true` when hit). Hub must page or narrow the window. |
 | **Region stamp** | All-regions service user **requires** `locationId`; BFF stamps `region_id` from the first Region→Location link (by name). Patient email/phone match is filtered to that region. Scoped users: `locationId` must include their home region among Region→Location links (or be unmapped). One Location may link to several Regions. |
 | **Idempotency** | Same key + same slot payload replays ids; same key + different payload → 409. |

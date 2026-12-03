@@ -3,6 +3,11 @@
 -- Partial: soft-deleted and canceled rows do not block the slot.
 -- Local Supabase-style Postgres often demotes `postgres` (not superuser); CREATE
 -- EXTENSION needs supabase_admin — see docs/upgrading.md / docs/hasura notes.
+--
+-- Fresh installs: clinic pack creates crm_schema.appointment AFTER kernel migrate,
+-- so this file often no-ops. ddlSync (pack apply / Schema sync) recreates the
+-- constraint idempotently once the table and columns exist — see
+-- planAppointmentNoOverlapConstraintAction in crm-bff/src/schema/ddlSync.ts.
 
 DO $ext$
 BEGIN
@@ -44,6 +49,21 @@ BEGIN
     RETURN;
   END IF;
 
+  -- tstzrange raises data_exception (not exclusion_violation) when ends_at < starts_at.
+  IF EXISTS (
+    SELECT 1
+    FROM crm_schema.appointment
+    WHERE COALESCE(is_deleted, false) = false
+      AND COALESCE(status, '') NOT IN ('canceled', 'cancelled')
+      AND practitioner_id IS NOT NULL
+      AND starts_at IS NOT NULL
+      AND ends_at IS NOT NULL
+      AND ends_at <= starts_at
+  ) THEN
+    RAISE EXCEPTION
+      'appointment_no_overlap: live rows with ends_at <= starts_at — fix those appointments then re-run migrate';
+  END IF;
+
   -- Drop soft conflicts first only if we can add the constraint later.
   BEGIN
     ALTER TABLE crm_schema.appointment
@@ -68,5 +88,8 @@ BEGIN
     WHEN unique_violation THEN
       RAISE EXCEPTION
         'appointment_no_overlap: existing overlapping non-canceled appointments — dedupe then re-run migrate';
+    WHEN data_exception THEN
+      RAISE EXCEPTION
+        'appointment_no_overlap: invalid appointment ranges (ends_at <= starts_at) — fix those rows then re-run migrate';
   END;
 END $$;

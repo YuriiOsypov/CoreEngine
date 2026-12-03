@@ -9,6 +9,7 @@ import {
   type CrmPromotedField,
   type CrmRecordRelation,
 } from '../../../../schema/crmStorage.js'
+import { formatAppointmentTimeOrderError } from '../../../../computed/assertAppointmentTimeOrder.js'
 import { formatUniqueViolationError } from '../../../../schema/uniqueGroups.js'
 import { filterM2OSearchLabelFields } from '../../m2oSearchAccess.js'
 import { loadM2ORelations } from '../../relations.js'
@@ -1077,6 +1078,8 @@ async function runWrite<T>(work: () => Promise<T>): Promise<T> {
   } catch (err) {
     const uniqueMsg = formatUniqueViolationError(err)
     if (uniqueMsg) throw new Error(uniqueMsg)
+    const timeMsg = formatAppointmentTimeOrderError(err)
+    if (timeMsg) throw new Error(timeMsg)
     throw err
   }
 }

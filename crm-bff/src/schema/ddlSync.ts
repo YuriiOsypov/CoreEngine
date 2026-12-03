@@ -26,10 +26,32 @@ export type DdlActionType =
   | 'COERCE_FK_TEXT'
   | 'COERCE_COLUMN_TYPE'
   | 'CREATE_INDEX'
+  | 'CREATE_CONSTRAINT'
   | 'CREATE_FK'
   | 'BACKFILL_COLUMN'
   | 'COMMENT_COLUMN'
   | 'ENSURE_TRIGGER'
+
+/** Partial GiST EXCLUDE — clinic appointment double-book guard (migrate + ddlSync). */
+export const APPOINTMENT_NO_OVERLAP_CONSTRAINT =
+  'appointment_practitioner_no_overlap'
+
+/** CHECK — ends_at must be after starts_at (migrate + ddlSync). */
+export const APPOINTMENT_ENDS_AFTER_STARTS_CONSTRAINT =
+  'appointment_ends_after_starts'
+
+const APPOINTMENT_NO_OVERLAP_REQUIRED_COLUMNS = [
+  'practitioner_id',
+  'starts_at',
+  'ends_at',
+  'is_deleted',
+  'status',
+] as const
+
+const APPOINTMENT_TIME_ORDER_REQUIRED_COLUMNS = [
+  'starts_at',
+  'ends_at',
+] as const
 
 /** Stable Postgres column comment marker for registry field sensitivity. */
 export const SENSITIVITY_COMMENT_PREFIX = 'coreengine.sensitivity='
@@ -311,6 +333,179 @@ async function constraintExists(name: string): Promise<boolean> {
     [name],
   )
   return Boolean(rows[0]?.exists)
+}
+
+/**
+ * Idempotent SQL to add `appointment_practitioner_no_overlap`.
+ * Kernel migrate skips when the clinic table is absent; ddlSync re-applies
+ * after pack / Schema sync creates `appointment`.
+ */
+export function buildAppointmentNoOverlapSql(
+  schema: string,
+  table: string,
+): string {
+  const relation = crmQualifiedTable({ schema, table }, 'appointment')
+  return `
+DO $appointment_no_overlap$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'btree_gist') THEN
+    RAISE EXCEPTION
+      'appointment_no_overlap: extension btree_gist missing — create it as a superuser (local: psql -U supabase_admin -c "CREATE EXTENSION IF NOT EXISTS btree_gist"), then re-apply clinic pack or Schema sync appointment';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1
+    FROM ${relation}
+    WHERE COALESCE(is_deleted, false) = false
+      AND COALESCE(status, '') NOT IN ('canceled', 'cancelled')
+      AND practitioner_id IS NOT NULL
+      AND starts_at IS NOT NULL
+      AND ends_at IS NOT NULL
+      AND ends_at <= starts_at
+  ) THEN
+    RAISE EXCEPTION
+      'appointment_no_overlap: live rows with ends_at <= starts_at — fix those appointments then re-sync appointment DDL';
+  END IF;
+
+  BEGIN
+    ALTER TABLE ${relation}
+      ADD CONSTRAINT ${quoteIdent(APPOINTMENT_NO_OVERLAP_CONSTRAINT)}
+      EXCLUDE USING gist (
+        practitioner_id WITH =,
+        tstzrange(starts_at, ends_at, '[)') WITH &&
+      )
+      WHERE (
+        COALESCE(is_deleted, false) = false
+        AND COALESCE(status, '') NOT IN ('canceled', 'cancelled')
+        AND practitioner_id IS NOT NULL
+        AND starts_at IS NOT NULL
+        AND ends_at IS NOT NULL
+      );
+  EXCEPTION
+    WHEN duplicate_object THEN
+      NULL;
+    WHEN exclusion_violation THEN
+      RAISE EXCEPTION
+        'appointment_no_overlap: existing overlapping non-canceled appointments — dedupe then re-sync appointment DDL';
+    WHEN unique_violation THEN
+      RAISE EXCEPTION
+        'appointment_no_overlap: existing overlapping non-canceled appointments — dedupe then re-sync appointment DDL';
+    WHEN data_exception THEN
+      RAISE EXCEPTION
+        'appointment_no_overlap: invalid appointment ranges (ends_at <= starts_at) — fix those rows then re-sync appointment DDL';
+  END;
+END
+$appointment_no_overlap$;`.trim()
+}
+
+/** Idempotent CHECK so UI creates cannot store inverted appointment ranges. */
+export function buildAppointmentEndsAfterStartsSql(
+  schema: string,
+  table: string,
+): string {
+  const relation = crmQualifiedTable({ schema, table }, 'appointment')
+  return `
+DO $appointment_ends_after_starts$
+BEGIN
+  IF EXISTS (
+    SELECT 1
+    FROM ${relation}
+    WHERE starts_at IS NOT NULL
+      AND ends_at IS NOT NULL
+      AND ends_at <= starts_at
+  ) THEN
+    RAISE EXCEPTION
+      'appointment_ends_after_starts: rows with ends_at <= starts_at — fix those appointments then re-sync appointment DDL';
+  END IF;
+
+  BEGIN
+    ALTER TABLE ${relation}
+      ADD CONSTRAINT ${quoteIdent(APPOINTMENT_ENDS_AFTER_STARTS_CONSTRAINT)}
+      CHECK (
+        starts_at IS NULL
+        OR ends_at IS NULL
+        OR ends_at > starts_at
+      );
+  EXCEPTION
+    WHEN duplicate_object THEN
+      NULL;
+  END;
+END
+$appointment_ends_after_starts$;`.trim()
+}
+
+/**
+ * Plan the appointment practitioner no-overlap EXCLUDE when columns exist.
+ * Pure planner (pass `constraintAlreadyExists` from pg_constraint).
+ */
+export function planAppointmentNoOverlapConstraintAction(
+  entityApiName: string,
+  schema: string,
+  table: string,
+  columnNames: ReadonlySet<string>,
+  constraintAlreadyExists: boolean,
+): DdlAction | null {
+  if (String(entityApiName || '').trim().toLowerCase() !== 'appointment') {
+    return null
+  }
+  if (constraintAlreadyExists) return null
+  for (const col of APPOINTMENT_NO_OVERLAP_REQUIRED_COLUMNS) {
+    if (!columnNames.has(col)) return null
+  }
+  return {
+    type: 'CREATE_CONSTRAINT',
+    entityApiName: 'appointment',
+    sql: buildAppointmentNoOverlapSql(schema, table),
+    message: `Exclude constraint ${APPOINTMENT_NO_OVERLAP_CONSTRAINT} on ${schema}.${table}`,
+  }
+}
+
+export function planAppointmentEndsAfterStartsConstraintAction(
+  entityApiName: string,
+  schema: string,
+  table: string,
+  columnNames: ReadonlySet<string>,
+  constraintAlreadyExists: boolean,
+): DdlAction | null {
+  if (String(entityApiName || '').trim().toLowerCase() !== 'appointment') {
+    return null
+  }
+  if (constraintAlreadyExists) return null
+  for (const col of APPOINTMENT_TIME_ORDER_REQUIRED_COLUMNS) {
+    if (!columnNames.has(col)) return null
+  }
+  return {
+    type: 'CREATE_CONSTRAINT',
+    entityApiName: 'appointment',
+    sql: buildAppointmentEndsAfterStartsSql(schema, table),
+    message: `Check constraint ${APPOINTMENT_ENDS_AFTER_STARTS_CONSTRAINT} on ${schema}.${table}`,
+  }
+}
+
+async function planAppointmentNoOverlapConstraint(
+  entityApiName: string,
+  schema: string,
+  table: string,
+  columnNames: ReadonlySet<string>,
+): Promise<DdlAction[]> {
+  const actions: DdlAction[] = []
+  const noOverlap = planAppointmentNoOverlapConstraintAction(
+    entityApiName,
+    schema,
+    table,
+    columnNames,
+    await constraintExists(APPOINTMENT_NO_OVERLAP_CONSTRAINT),
+  )
+  if (noOverlap) actions.push(noOverlap)
+  const timeOrder = planAppointmentEndsAfterStartsConstraintAction(
+    entityApiName,
+    schema,
+    table,
+    columnNames,
+    await constraintExists(APPOINTMENT_ENDS_AFTER_STARTS_CONSTRAINT),
+  )
+  if (timeOrder) actions.push(timeOrder)
+  return actions
 }
 
 /** Returns `schema.table` for an FK constraint, or null if missing. */
@@ -889,6 +1084,21 @@ export async function planEntityDdlSync(
     if (includeFk) {
       actions.push(...(await planForeignKeys(entityApiName, promoted, schema, table)))
     }
+
+    const newTableColumns = new Set<string>([
+      ...promoted.map((field) => field.apiName),
+      ...(envelopeFlags.includeStatus ? ['status'] : []),
+      ...(envelopeFlags.includeDeleted ? ['is_deleted'] : []),
+      ...(envelopeFlags.includeActive ? ['is_active'] : []),
+    ])
+    actions.push(
+      ...(await planAppointmentNoOverlapConstraint(
+        entityApiName,
+        schema,
+        table,
+        newTableColumns,
+      )),
+    )
     return actions
   }
 
@@ -992,6 +1202,21 @@ export async function planEntityDdlSync(
   if (includeFk) {
     actions.push(...(await planForeignKeys(entityApiName, promoted, schema, table)))
   }
+
+  const columnNames = new Set<string>(byName.keys())
+  for (const action of actions) {
+    if (action.type === 'ADD_COLUMN' && action.fieldApiName) {
+      columnNames.add(action.fieldApiName)
+    }
+  }
+  actions.push(
+    ...(await planAppointmentNoOverlapConstraint(
+      entityApiName,
+      schema,
+      table,
+      columnNames,
+    )),
+  )
 
   return actions
 }
@@ -1133,6 +1358,7 @@ export function ddlActionsIndicateDrift(actions: DdlAction[]): boolean {
       'ADD_COLUMN',
       'COERCE_FK_TEXT',
       'CREATE_INDEX',
+      'CREATE_CONSTRAINT',
       'CREATE_FK',
       'BACKFILL_COLUMN',
       'COMMENT_COLUMN',

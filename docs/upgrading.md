@@ -135,17 +135,29 @@ Without that backfill, scoped users would see **no** legacy rows (filter is `reg
 
 Apply clinic pack (or create a Location object) before expecting the Region → Location lookup to resolve. Profile edits stay on `/object/regions/:id`; create/delete remain Setup → Regions.
 
-### Appointment no-overlap (`202612020002`)
+### Appointment no-overlap (`202612020002` + ddlSync)
 
-Adds `btree_gist` + partial GiST `EXCLUDE` on `crm_schema.appointment` (`practitioner_id` + `tstzrange(starts_at, ends_at)`) for non-deleted, non-canceled rows. Skips when the clinic appointment table is missing. **Fails migrate** if overlapping live appointments already exist — dedupe those rows, then re-run `registry:migrate`. Covers booking API and Setup UI creates.
+Adds `btree_gist` + partial GiST `EXCLUDE` on `crm_schema.appointment` (`practitioner_id` + `tstzrange(starts_at, ends_at)`) for non-deleted, non-canceled rows. Covers booking API, Setup UI, and multi-replica (in-process booking lock alone is single-instance only).
 
-On local Postgres where `postgres` is **not** superuser (common Supabase-style installs; superuser is often `supabase_admin`), create the extension once before migrate:
+**Fresh install:** kernel migrate often skips this file because the clinic pack creates `appointment` afterward. `ddlSync` (during `platform:apply-pack` / `platform:provision --domain clinic` / Schema sync) adds `appointment_practitioner_no_overlap` idempotently once the table and required columns exist — no manual re-run of the migration is required.
+
+**Existing DB that already has overlapping live rows:** migrate / Schema sync **fails** until those rows are deduped, then re-apply clinic pack or Schema-sync `appointment`.
+
+On local Postgres where `postgres` is **not** superuser (common Supabase-style installs; superuser is often `supabase_admin`), create the extension once before migrate / pack apply:
 
 ```bash
 psql -h localhost -p 5434 -U supabase_admin -d kernel -c "CREATE EXTENSION IF NOT EXISTS btree_gist;"
 ```
 
-Then re-run `registry:migrate`. Without `btree_gist`, migrate fails with a clear exception instead of a raw `permission denied for language c`.
+Then re-run `registry:migrate` (upgrade path) or `npm run platform:apply-pack -- clinic` (fresh / missed constraint). Without `btree_gist`, the ensure step fails with a clear exception instead of a raw `permission denied for language c`.
+
+### Booking auth rate-limit buckets (`202612030001`)
+
+Creates `public.app_rate_limit_buckets` so booking failed-API-key limits (`booking-auth:<ip>`) are shared across BFF replicas. Without this table the BFF falls back to in-process buckets (per instance only) and logs a one-time warning. Apply with `registry:migrate`, then restart BFF.
+
+### Appointment ends-after-starts (`202612030002`)
+
+Adds CHECK `appointment_ends_after_starts` (`ends_at > starts_at`) so UI/API cannot store inverted ranges that would make `tstzrange` raise a data exception when building the no-overlap EXCLUDE. **Fails migrate** if any row already has `ends_at <= starts_at` — fix those rows, then re-run. ddlSync also ensures the CHECK after clinic pack / Schema sync.
 
 ### Region-first indexes (`202612020001`)
 

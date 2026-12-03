@@ -7,6 +7,7 @@ import {
   createRecord,
   findManyRecords,
   findOneRecord,
+  softDeleteRecord,
   updateRecord,
 } from '../adapters/recordsAdapter.js'
 import {
@@ -21,17 +22,24 @@ import {
   assertDurationMatches,
   assertNotInPast,
   AVAILABILITY_ROW_LIMIT,
-  BOOKING_AUTH_MAX_FAILURES,
-  BOOKING_AUTH_WINDOW_MS,
-  bookingAuthRateLimitKey,
   intervalContained,
   SCHEDULE_WALL_QUERY_PAD_MS,
 } from '../booking/bookingGuards.js'
+import {
+  consumeBookingAuthRateLimit,
+  peekBookingAuthRateLimit,
+  resetBookingAuthRateLimit,
+} from '../booking/bookingAuthRateLimit.js'
 import { withBookingPractitionerLock } from '../booking/bookingLock.js'
 import {
   idempotencyPayloadMatches,
   isAppointmentOverlapConstraintError,
+  normalizePhoneDigits,
   patientMatchRegionSql,
+  patientNameMatchesBooking,
+  phonesMatchNormalized,
+  splitBookingPatientName,
+  SQL_NORMALIZE_PHONE,
 } from '../booking/bookingMatch.js'
 import {
   locationAllowedForRegion,
@@ -40,11 +48,6 @@ import {
   resolveRegionIdForLocation,
 } from '../booking/bookingRegions.js'
 import { fkIdFromValue } from '../adapters/records/relations.js'
-import {
-  rateLimitConsume,
-  rateLimitPeek,
-  rateLimitReset,
-} from '../auth/rateLimit.js'
 import { resolveRegionScope } from '../auth/regionContext.js'
 import { query } from '../db/pool.js'
 
@@ -69,24 +72,6 @@ function recordName(row: Record<string, unknown>): string {
   const name = row.name ?? row.title ?? row.label
   if (typeof name === 'string' && name.trim()) return name.trim()
   return String(row.id ?? '')
-}
-
-/** Split booking full name into patient first/last for Display Template. */
-function splitPatientName(fullName: string): {
-  first_name: string
-  last_name: string
-} {
-  const parts = fullName.trim().split(/\s+/).filter(Boolean)
-  if (parts.length === 0) {
-    return { first_name: fullName, last_name: fullName }
-  }
-  if (parts.length === 1) {
-    return { first_name: parts[0]!, last_name: parts[0]! }
-  }
-  return {
-    first_name: parts.slice(0, -1).join(' '),
-    last_name: parts[parts.length - 1]!,
-  }
 }
 
 /** Simple `{{field}}` display-template render (entity Display Template). */
@@ -215,21 +200,69 @@ async function findPatientIdByEmailCi(
   return rows[0]?.id ?? null
 }
 
-async function findPatientIdByPhone(
+/**
+ * Phone match uses normalized digits (`+39` / `0039`) and requires a name match
+ * so a shared family number does not attach to the wrong patient.
+ */
+async function findPatientIdByPhoneAndName(
   phone: string,
+  fullName: string,
   regionId: string | null,
 ): Promise<string | null> {
-  const region = patientMatchRegionSql(regionId)
-  const rows = await query<{ id: string }>(
-    `SELECT record_id::text AS id
+  const phoneNorm = normalizePhoneDigits(phone)
+  if (!phoneNorm) return null
+  const { first_name, last_name } = splitBookingPatientName(fullName)
+  const region = patientMatchRegionSql(regionId, 5)
+  const rows = await query<{
+    id: string
+    phone: string | null
+    first_name: string | null
+    last_name: string | null
+    name: string | null
+  }>(
+    `SELECT record_id::text AS id,
+            phone,
+            first_name,
+            last_name,
+            name
      FROM crm_schema.patient
      WHERE is_deleted = false
-       AND phone = $1
+       AND phone IS NOT NULL
+       AND (
+         (${SQL_NORMALIZE_PHONE}) = $1
+         OR (
+           length($1) >= 8
+           AND length(${SQL_NORMALIZE_PHONE}) > length($1)
+           AND length(${SQL_NORMALIZE_PHONE}) - length($1) <= 3
+           AND right(${SQL_NORMALIZE_PHONE}, length($1)) = $1
+         )
+         OR (
+           length(${SQL_NORMALIZE_PHONE}) >= 8
+           AND length($1) > length(${SQL_NORMALIZE_PHONE})
+           AND length($1) - length(${SQL_NORMALIZE_PHONE}) <= 3
+           AND right($1, length(${SQL_NORMALIZE_PHONE})) = ${SQL_NORMALIZE_PHONE}
+         )
+       )
+       AND (
+         (
+           lower(trim(coalesce(first_name, ''))) = lower(trim($2))
+           AND lower(trim(coalesce(last_name, ''))) = lower(trim($3))
+         )
+         OR lower(trim(coalesce(name, ''))) = lower(trim($4))
+       )
        ${region.sql}
-     LIMIT 1`,
-    [phone, ...region.params],
+     LIMIT 5`,
+    [phoneNorm, first_name, last_name, fullName, ...region.params],
   )
-  return rows[0]?.id ?? null
+  for (const row of rows) {
+    if (
+      phonesMatchNormalized(String(row.phone || ''), phone) &&
+      patientNameMatchesBooking(row, fullName)
+    ) {
+      return row.id
+    }
+  }
+  return null
 }
 
 async function intakeCoversSlot(options: {
@@ -284,7 +317,7 @@ async function hydratePatientNameFields(options: {
   patientId: string
   fullName: string
 }): Promise<void> {
-  const { first_name, last_name } = splitPatientName(options.fullName)
+  const { first_name, last_name } = splitBookingPatientName(options.fullName)
   if (!first_name && !last_name) return
   const existing = await findOneRecord(
     'patient',
@@ -315,8 +348,8 @@ async function requireBookingMe(
     header: (name: string, value: unknown) => unknown
   },
 ): Promise<MeUser | null> {
-  const failKey = bookingAuthRateLimitKey(clientIp(request))
-  const locked = rateLimitPeek(failKey, BOOKING_AUTH_MAX_FAILURES)
+  const ip = clientIp(request)
+  const locked = await peekBookingAuthRateLimit(ip)
   if (!locked.ok) {
     reply.header('retry-after', String(locked.retryAfterSec))
     reply.status(429).send({ error: 'Too many booking auth attempts' })
@@ -325,15 +358,15 @@ async function requireBookingMe(
 
   const me = await resolveMeFromBookingApiKey(authHeader(request))
   if (!me?.id) {
-    rateLimitConsume(failKey, BOOKING_AUTH_MAX_FAILURES, BOOKING_AUTH_WINDOW_MS)
+    await consumeBookingAuthRateLimit(ip)
     request.log.warn(
-      { ip: clientIp(request), reason: 'booking_api_key_rejected' },
+      { ip, reason: 'booking_api_key_rejected' },
       'Booking API key rejected',
     )
     reply.status(401).send({ error: 'Booking API key required' })
     return null
   }
-  rateLimitReset(failKey)
+  await resetBookingAuthRateLimit(ip)
   return me
 }
 
@@ -820,6 +853,24 @@ export async function registerBookingRestApi(app: FastifyInstance): Promise<void
       }
     }
 
+    // Look up patient before the practitioner lock so a later overlap 409 does
+    // not leave a brand-new patient behind when contact already matched.
+    let patientId: string | null = await findPatientIdByEmailCi(
+      email,
+      matchRegionId,
+    )
+    if (!patientId) {
+      patientId = await findPatientIdByPhoneAndName(
+        phone,
+        name,
+        matchRegionId,
+      )
+    }
+    let createdNewPatient = false
+    if (patientId) {
+      await hydratePatientNameFields({ me, patientId, fullName: name })
+    }
+
     // In-process per-practitioner lock (no reserved pool client). Overlap across
     // replicas / UI is enforced by appointment_practitioner_no_overlap.
     return withBookingPractitionerLock(practitionerId, async () => {
@@ -853,16 +904,8 @@ export async function registerBookingRestApi(app: FastifyInstance): Promise<void
         return reply.status(409).send({ error: 'Slot no longer available' })
       }
 
-      // Match patient by email (case-insensitive) then phone — same region only.
-      let patientId: string | null = await findPatientIdByEmailCi(
-        email,
-        matchRegionId,
-      )
       if (!patientId) {
-        patientId = await findPatientIdByPhone(phone, matchRegionId)
-      }
-      if (!patientId) {
-        const { first_name, last_name } = splitPatientName(name)
+        const { first_name, last_name } = splitBookingPatientName(name)
         const createdPatient = await createRecord(
           'patient',
           { name, first_name, last_name, phone, email, ...regionStamp },
@@ -870,10 +913,7 @@ export async function registerBookingRestApi(app: FastifyInstance): Promise<void
           { access: { me } },
         )
         patientId = String(createdPatient.id)
-      } else {
-        // Matched rows from older bookings may only have system `name` (0002);
-        // hydrate Display Template fields from the trusted hub payload.
-        await hydratePatientNameFields({ me, patientId, fullName: name })
+        createdNewPatient = true
       }
 
       try {
@@ -902,6 +942,24 @@ export async function registerBookingRestApi(app: FastifyInstance): Promise<void
         }
       } catch (error) {
         if (isAppointmentOverlapConstraintError(error)) {
+          if (createdNewPatient && patientId) {
+            try {
+              await softDeleteRecord('patient', patientId, new Set(), {
+                access: { me },
+              })
+            } catch (cleanupErr) {
+              request.log.warn(
+                {
+                  patientId,
+                  err:
+                    cleanupErr instanceof Error
+                      ? cleanupErr.message
+                      : String(cleanupErr),
+                },
+                'Booking overlap: failed to archive orphan patient',
+              )
+            }
+          }
           return reply.status(409).send({ error: 'Slot no longer available' })
         }
         const message =
