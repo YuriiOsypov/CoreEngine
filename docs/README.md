@@ -3,6 +3,7 @@
 Active product/ops docs belong here.
 
 - [Features & capability overview](./features.md)
+- [ArchiveEngine](./archive-engine.md) — sibling cold archive (ClickHouse); not inside this repo
 - [Fields & list search](./fields-and-search.md) — String vs Text, Indexed vs Postgres full-text (GIN)
 - [Vertical domain packs](./domain-packs.md) — shipped packs, industry matrix, apply/export, fork guide
 - [Security model](./security.md) — auth, ACL, FLS, owner RLS, Teams peer read, Regions (DB identity, fail closed), deployment checklist

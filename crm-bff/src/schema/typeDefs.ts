@@ -241,6 +241,12 @@ export const typeDefs = /* GraphQL */ `
     (no stamp/filter). Document objects are always shared.
     """
     shareAcrossRegions: Boolean!
+    """
+    ArchiveEngine cold-archive config (backend_config.archive).
+    JSON: enabled, when[], hotRetentionDays, dateField, partyField,
+    parentFields[], includes[{ kind, source, entity, fields, includeTemplateSnapshot }].
+    """
+    archive: JSON!
     """Platform / internal object — hidden from Object Manager pickers."""
     internal: Boolean!
     fields: [Field!]!
@@ -290,6 +296,10 @@ export const typeDefs = /* GraphQL */ `
     Pass false to restore region stamp/filter. Independent of Owner RLS.
     """
     shareAcrossRegions: Boolean
+    """
+    ArchiveEngine config object, or null to reset to disabled defaults.
+    """
+    archive: JSON
   }
 
   """Create a new registry object (Object Manager)."""

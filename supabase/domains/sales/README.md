@@ -24,6 +24,12 @@ See also: [`../pricing/README.md`](../pricing/README.md).
 - Open stages: Prospecting → Qualified → Proposal (default Prospecting).
 - Closed outcomes: Won / Lost / Cancelled.
 
+### ArchiveEngine (cold archive)
+
+`opportunity.backendConfig.archive` is seeded **disabled** with an example package (account party, line items, files, DocEngine docs). Enable in **Setup → Entity parameters → ArchiveEngine** after ArchiveEngine is running.
+
+Purchasing orders / work orders are not in this pack — create the objects, then use the same Archive UI or copy examples from [ArchiveEngine `examples/archive-config-examples.md`](https://github.com/YuriiOsypov/ArchiveEngine/blob/master/examples/archive-config-examples.md). Account **Archive history** loads every enabled parent whose party field points at `account`.
+
 ### Layouts
 
 - Form + list for Account, Contact, Opportunity, Quote.

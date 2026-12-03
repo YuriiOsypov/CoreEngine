@@ -75,6 +75,7 @@ import {
   presentExternalFlowResponse,
 } from '../services/presentExternalFlowResponse'
 import ApplyTemplateDialog from '@/modules/projects/components/ApplyTemplateDialog.vue'
+import ArchiveHistoryDialog from '@/modules/entities/components/ArchiveHistoryDialog.vue'
 import {
   loadDocTemplateByIdForCurrentUser,
   loadPublishedDocTemplateOptions,
@@ -123,6 +124,10 @@ const {
 } = useEntityPermissions(() => detailCollectionName.value)
 const ownerRowSecurityOn = ref(false)
 const changeOwnerVisible = ref(false)
+const archiveHistoryVisible = ref(false)
+const showArchiveHistory = computed(
+  () => detailCollectionName.value === 'account',
+)
 const detailRecordId = computed(() =>
   pathPairs.value[pathPairs.value.length - 1]?.id || recordId.value,
 )
@@ -1355,7 +1360,18 @@ function cloneRecord(record: Record<string, unknown>): Record<string, unknown> {
         <RouterLink :to="backRoute" class="nav-link record-details-header__back">
           {{ t('recordDetails.backTo', 'Back to {label}', { label: backLabel }) }}
         </RouterLink>
-        <div v-if="recordActionsVisible" class="app-header-actions">
+        <div v-if="recordActionsVisible || showArchiveHistory" class="app-header-actions">
+          <div v-if="showArchiveHistory" class="app-header-actions__group">
+            <Button
+              :label="t('archiveHistory.openButton', 'Order history')"
+              size="small"
+              severity="secondary"
+              outlined
+              icon="pi pi-history"
+              :disabled="loading"
+              @click="archiveHistoryVisible = true"
+            />
+          </div>
           <div
             v-if="detailCollectionName === 'patient' || detailCollectionName === 'pm_project_template' || detailCollectionName === PM_PROJECT_COLLECTION"
             class="app-header-actions__group"
@@ -1591,6 +1607,11 @@ function cloneRecord(record: Record<string, unknown>): Record<string, unknown> {
       @created="onCreateRecordCreated"
     />
 
+    <ArchiveHistoryDialog
+      v-model:visible="archiveHistoryVisible"
+      :client-id="detailRecordId"
+      party-entity="account"
+    />
     <ChangeOwnerDialog
       v-model:visible="changeOwnerVisible"
       :collection="detailCollectionName"

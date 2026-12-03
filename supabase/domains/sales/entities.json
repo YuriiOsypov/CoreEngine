@@ -1038,7 +1038,41 @@
         }
       ],
       "backendConfig": {
-        "rowLevelSecurity": "owner"
+        "rowLevelSecurity": "owner",
+        "archive": {
+          "enabled": false,
+          "when": [{ "field": "stage", "operator": "eq", "value": "won" }],
+          "hotRetentionDays": 90,
+          "dateField": "close_date",
+          "partyField": "account_id",
+          "parentFields": ["name", "amount", "stage", "close_date", "terminal"],
+          "includes": [
+            {
+              "kind": "party",
+              "source": "account_id",
+              "entity": "account",
+              "fields": ["name", "phone", "website"]
+            },
+            {
+              "kind": "children",
+              "source": "opportunity_item",
+              "entity": "opportunity_item",
+              "fields": ["name", "quantity", "price"]
+            },
+            {
+              "kind": "files",
+              "source": "files",
+              "fields": ["filename", "mime_type", "filesize", "title"]
+            },
+            {
+              "kind": "documents",
+              "source": "doc_value",
+              "entity": "doc_value",
+              "fields": ["name", "values", "document_status", "output_file"],
+              "includeTemplateSnapshot": true
+            }
+          ]
+        }
       }
     },
     {

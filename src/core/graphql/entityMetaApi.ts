@@ -33,6 +33,8 @@ export interface EntityMetaDto {
    * Document objects always report true.
    */
   shareAcrossRegions: boolean
+  /** ArchiveEngine cold-archive config (backend_config.archive). */
+  archive: EntityArchiveConfigDto
   fields: Array<{
     apiName: string
     label: string
@@ -42,6 +44,39 @@ export interface EntityMetaDto {
     relationKind?: string | null
     relatedEntityApiName?: string | null
   }>
+}
+
+export type ArchiveIncludeKindDto =
+  | 'party'
+  | 'children'
+  | 'files'
+  | 'documents'
+  | 'related'
+
+export interface ArchiveIncludeDto {
+  kind: ArchiveIncludeKindDto
+  source: string
+  entity?: string
+  fields: string[]
+  includeTemplateSnapshot?: boolean
+}
+
+export interface ArchiveConditionDto {
+  field: string
+  operator: string
+  value?: unknown
+  valueSource?: 'literal' | 'field'
+  compareField?: string
+}
+
+export interface EntityArchiveConfigDto {
+  enabled: boolean
+  when: ArchiveConditionDto[]
+  hotRetentionDays: number
+  dateField: string
+  partyField: string | null
+  parentFields: string[]
+  includes: ArchiveIncludeDto[]
 }
 
 export interface UpdateEntityMetaInput {
@@ -61,6 +96,7 @@ export interface UpdateEntityMetaInput {
   rowLevelReadAlsoIfSameTeam?: boolean | null
   rowLevelFilterByUserRegion?: boolean | null
   shareAcrossRegions?: boolean | null
+  archive?: EntityArchiveConfigDto | null
 }
 
 const ENTITY_META_QUERY = /* GraphQL */ `
@@ -83,6 +119,7 @@ const ENTITY_META_QUERY = /* GraphQL */ `
       rowLevelReadAlsoIfSameTeam
       rowLevelFilterByUserRegion
       shareAcrossRegions
+      archive
       fields {
         apiName
         label
@@ -116,9 +153,69 @@ const UPDATE_ENTITY_META = /* GraphQL */ `
       rowLevelReadAlsoIfSameTeam
       rowLevelFilterByUserRegion
       shareAcrossRegions
+      archive
     }
   }
 `
+
+function normalizeArchiveConfig(raw: unknown): EntityArchiveConfigDto {
+  const row =
+    raw && typeof raw === 'object' && !Array.isArray(raw)
+      ? (raw as Record<string, unknown>)
+      : {}
+  const includesRaw = Array.isArray(row.includes) ? row.includes : []
+  const whenRaw = Array.isArray(row.when) ? row.when : []
+  return {
+    enabled: row.enabled === true,
+    when: whenRaw
+      .filter((c) => c && typeof c === 'object')
+      .map((c) => {
+        const cond = c as Record<string, unknown>
+        return {
+          field: String(cond.field || '').trim(),
+          operator: String(cond.operator || '').trim(),
+          value: cond.value,
+          valueSource:
+            String(cond.valueSource || 'literal') === 'field'
+              ? ('field' as const)
+              : ('literal' as const),
+          compareField:
+            typeof cond.compareField === 'string'
+              ? cond.compareField
+              : undefined,
+        }
+      })
+      .filter((c) => c.field && c.operator),
+    hotRetentionDays: Math.max(1, Number(row.hotRetentionDays) || 90),
+    dateField: typeof row.dateField === 'string' ? row.dateField : '',
+    partyField:
+      typeof row.partyField === 'string' && row.partyField.trim()
+        ? row.partyField.trim()
+        : null,
+    parentFields: Array.isArray(row.parentFields)
+      ? row.parentFields.map((f) => String(f)).filter(Boolean)
+      : [],
+    includes: includesRaw
+      .filter((i) => i && typeof i === 'object')
+      .map((i) => {
+        const inc = i as Record<string, unknown>
+        const kind = String(inc.kind || '') as ArchiveIncludeKindDto
+        return {
+          kind,
+          source: String(inc.source || '').trim(),
+          entity:
+            typeof inc.entity === 'string' && inc.entity.trim()
+              ? inc.entity.trim()
+              : undefined,
+          fields: Array.isArray(inc.fields)
+            ? inc.fields.map((f) => String(f)).filter(Boolean)
+            : [],
+          includeTemplateSnapshot: inc.includeTemplateSnapshot === true,
+        }
+      })
+      .filter((i) => i.source && i.kind),
+  }
+}
 
 function normalizeRowLevelSecurity(raw: unknown): 'owner' | null {
   return raw === 'owner' ? 'owner' : null
@@ -182,6 +279,7 @@ export async function fetchEntityMeta(apiName: string): Promise<EntityMetaDto> {
       rowLevelReadAlsoIfSameTeam?: boolean | null
       rowLevelFilterByUserRegion?: boolean | null
       shareAcrossRegions?: boolean | null
+      archive?: unknown
       fields: EntityMetaDto['fields']
     }
   }>(ENTITY_META_QUERY, { apiName })
@@ -207,6 +305,7 @@ export async function fetchEntityMeta(apiName: string): Promise<EntityMetaDto> {
     rowLevelReadAlsoIfSameTeam: Boolean(row.rowLevelReadAlsoIfSameTeam),
     rowLevelFilterByUserRegion: Boolean(row.rowLevelFilterByUserRegion),
     shareAcrossRegions: Boolean(row.shareAcrossRegions),
+    archive: normalizeArchiveConfig(row.archive),
     fields: row.fields ?? [],
   }
 }
@@ -237,6 +336,7 @@ export async function updateEntityMeta(
       rowLevelReadAlsoIfSameTeam?: boolean | null
       rowLevelFilterByUserRegion?: boolean | null
       shareAcrossRegions?: boolean | null
+      archive?: unknown
     }
   }>(UPDATE_ENTITY_META, { entity, input })
   const row = data.updateEntityMeta
@@ -261,5 +361,6 @@ export async function updateEntityMeta(
     rowLevelReadAlsoIfSameTeam: Boolean(row.rowLevelReadAlsoIfSameTeam),
     rowLevelFilterByUserRegion: Boolean(row.rowLevelFilterByUserRegion),
     shareAcrossRegions: Boolean(row.shareAcrossRegions),
+    archive: normalizeArchiveConfig(row.archive),
   }
 }

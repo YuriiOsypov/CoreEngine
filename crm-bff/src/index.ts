@@ -68,6 +68,7 @@ import { resolveFlowsBackend, triggerFlow } from './flows/flowsAdapter.js'
 import { startTaskScheduler } from './tasks/scheduler.js'
 import { registerRecordsRestApi } from './rest/recordsApi.js'
 import { registerDocumentsRestApi } from './rest/documentsApi.js'
+import { registerArchiveRestApi } from './rest/archiveApi.js'
 import { registerBookingRestApi } from './rest/bookingApi.js'
 import { registerMcpApi } from './rest/mcpApi.js'
 import { registerMcpCredentialsApi } from './rest/mcpCredentialsApi.js'
@@ -849,6 +850,7 @@ app.post('/flows/trigger/:key', async (request, reply) => {
 
 await registerRecordsRestApi(app)
 await registerDocumentsRestApi(app)
+await registerArchiveRestApi(app)
 await registerBookingRestApi(app)
 await registerMcpCredentialsApi(app)
 await registerMcpPendingActionsApi(app)

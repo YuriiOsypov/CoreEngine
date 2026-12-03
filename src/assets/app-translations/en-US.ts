@@ -948,6 +948,20 @@ const messages = {
     },
     objectDescription:
       'Manage fields & relationships, page layouts, list views, and other settings for this object.',
+    archiveHistory: {
+      openButton: 'Archive history',
+      title: 'Archive history',
+      empty:
+        'No archived records for this party. Enable ArchiveEngine on parent objects in Setup.',
+      loadError: 'Failed to load archive history',
+      detailError: 'Failed to open archive record',
+      detailTitle: 'Archived package',
+      open: 'Open',
+      colEntity: 'Object',
+      colName: 'Name',
+      colDate: 'Date',
+      colId: 'Id',
+    },
     entityParameters: {
       title: 'Entity parameters',
       hint:
@@ -989,6 +1003,30 @@ const messages = {
       rowLevelReadAlsoIfSameRole: 'Also grant read if same role as owner',
       rowLevelReadAlsoIfSameRoleHint:
         'When on, every user with the same Role as the record Owner can read the row (list and open). Update and delete stay owner-only. Coarser than a future Teams object — e.g. all Sales Reps see each other’s rows on this object.',
+      archiveTitle: 'ArchiveEngine (cold archive)',
+      archiveHint:
+        'When enabled, sibling ArchiveEngine copies matching rows to ClickHouse using only the objects and fields listed below. Soft-delete purge is separate. Region is stamped from the live parent.',
+      archiveHotRetentionDays: 'Keep in Postgres (days)',
+      archiveDateField: 'Date field',
+      archiveDateFieldPlaceholder: 'closed_at / order date…',
+      archivePartyField: 'Party field (M2O)',
+      archivePartyNone: 'None',
+      archiveParentFields: 'Parent fields in snapshot',
+      archiveParentFieldsPlaceholder: 'Select fields…',
+      archiveWhen: 'Archive when (conditions JSON)',
+      archiveWhenHint:
+        'Array of { field, operator, value } like automations. Example: [{ "field": "stage", "operator": "eq", "value": "Closed Won" }]',
+      archiveIncludes: 'Included objects & fields',
+      archiveIncludeAdd: 'Add',
+      archiveIncludeSource: 'Source (field or collection api name)',
+      archiveIncludeEntity: 'Entity api name (optional)',
+      archiveIncludeFields: 'Fields (comma-separated)',
+      archiveIncludeSnapshot: 'Include template snapshot',
+      archiveKindParty: 'Party (customer/vendor)',
+      archiveKindChildren: 'Children (line items)',
+      archiveKindFiles: 'Files',
+      archiveKindDocuments: 'Documents (DocEngine)',
+      archiveKindRelated: 'Related',
       saved: 'Entity parameters saved',
       loadError: 'Failed to load entity parameters',
       saveError: 'Failed to save entity parameters',

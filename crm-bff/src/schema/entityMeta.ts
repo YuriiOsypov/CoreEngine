@@ -16,6 +16,11 @@ import {
   readRowLevelSecurity,
   type RowLevelSecurityMode,
 } from '../services/rowLevelSecurity.js'
+import {
+  readArchiveConfig,
+  serializeArchiveConfig,
+  type EntityArchiveConfig,
+} from './archiveConfig.js'
 
 export type EntityAccountability = 'all' | 'activity' | null
 export type { RowLevelSecurityMode }
@@ -72,6 +77,11 @@ export interface EntityMetaInput {
    * Omit to leave unchanged.
    */
   shareAcrossRegions?: boolean | null | undefined
+  /**
+   * ArchiveEngine cold-archive config (backend_config.archive).
+   * Pass null to clear / disable object. Omit to leave unchanged.
+   */
+  archive?: EntityArchiveConfig | null | undefined
 }
 
 export interface EntityMetaRow {
@@ -104,6 +114,8 @@ export interface EntityMetaRow {
    * Hardcoded document objects also behave as shared regardless of flag.
    */
   shareAcrossRegions: boolean
+  /** ArchiveEngine package config (disabled by default). */
+  archive: EntityArchiveConfig
   backendConfig: Record<string, unknown>
 }
 
@@ -188,6 +200,7 @@ export async function loadEntityMeta(entityApiName: string): Promise<EntityMetaR
     rowLevelReadAlsoIfSameTeam: readReadAlsoIfSameTeam(backendConfig),
     rowLevelFilterByUserRegion: readFilterByUserRegion(backendConfig),
     shareAcrossRegions: readShareAcrossRegions(backendConfig),
+    archive: readArchiveConfig(backendConfig),
     backendConfig,
   }
 }
@@ -273,6 +286,12 @@ export async function updateEntityMeta(
       : undefined
   if (nextShareAcrossRegions !== undefined) {
     configPatch.shareAcrossRegions = nextShareAcrossRegions
+  }
+  if (input.archive !== undefined) {
+    configPatch.archive =
+      input.archive === null
+        ? serializeArchiveConfig({ enabled: false })
+        : serializeArchiveConfig(input.archive)
   }
   if (input.internal !== undefined && input.internal !== null) {
     configPatch.internal = Boolean(input.internal)

@@ -159,6 +159,10 @@ import {
 import type { MeUser } from '../adapters/usersAdapter.js'
 import { clearCrmStorageCache } from '../schema/crmStorage.js'
 import {
+  serializeArchiveConfig,
+  readArchiveConfig,
+} from '../schema/archiveConfig.js'
+import {
   parseAccountability,
   parseShareAcrossRegions,
   readDefaultFieldSensitivity,
@@ -389,6 +393,7 @@ function mapEntityBase(row: Record<string, unknown>, language?: string | null) {
     shareAcrossRegions:
       readShareAcrossRegions(backendConfig) ||
       isRegionlessFullProfileEntity(String(row.api_name)),
+    archive: readArchiveConfig(backendConfig),
     internal: readInternal(backendConfig),
     __language: language ?? null,
     __apiName: String(row.api_name),
@@ -1929,6 +1934,7 @@ export const resolvers = {
           rowLevelReadAlsoIfSameTeam?: boolean | null
           rowLevelFilterByUserRegion?: boolean | null
           shareAcrossRegions?: boolean | null
+          archive?: unknown
         }
       },
       ctx: GraphQlAuthContext,
@@ -1975,6 +1981,12 @@ export const resolvers = {
         input.shareAcrossRegions === undefined
           ? undefined
           : parseShareAcrossRegions(input.shareAcrossRegions)
+      const archive =
+        input.archive === undefined
+          ? undefined
+          : input.archive === null
+            ? null
+            : serializeArchiveConfig(input.archive)
 
       const beforeRows = await query(
         `SELECT * FROM public.entities WHERE api_name = $1 AND deleted_at IS NULL LIMIT 1`,
@@ -1999,6 +2011,7 @@ export const resolvers = {
         rowLevelReadAlsoIfSameTeam: beforeMapped.rowLevelReadAlsoIfSameTeam,
         rowLevelFilterByUserRegion: beforeMapped.rowLevelFilterByUserRegion,
         shareAcrossRegions: beforeMapped.shareAcrossRegions,
+        archive: beforeMapped.archive,
       }
 
       const after = {
@@ -2018,6 +2031,7 @@ export const resolvers = {
         rowLevelReadAlsoIfSameTeam,
         rowLevelFilterByUserRegion,
         shareAcrossRegions,
+        archive,
       }
       await updateEntityMeta(entityApiName, after)
       clearCrmStorageCache()

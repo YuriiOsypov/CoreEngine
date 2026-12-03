@@ -16,7 +16,7 @@ Product surface for operators and implementers. For security layers see [`securi
 | **Application builder** | Yes — Object Manager, Form / Record Page / list / tree designers, dashboards, role-scoped navigation, reports. |
 | **Resource scheduler** | Yes — Scheduler block + Setup schedule slots. Clinic pack + optional ScheduleEngine `/api/v1/booking/*` (trusted hub; see [`booking-connector.md`](./booking-connector.md#limitations-shipped)). |
 | **Projects** | Yes — `pm_project` List / Board / Gantt, templates, stages, services. |
-| **Automation** | Partial — record automations, flow keys, Message outbox → n8n / Activepieces, in-process scheduled jobs. Durable graphs in **n8n** or **Activepieces**. |
+| **Automation** | Partial — record automations, flow keys, Message outbox → External Flows, in-process scheduled jobs. **Durability comes from Activepieces or n8n**; CoreEngine’s built-in automation has **no** durable queue. |
 | **Reliable operations** | Partial — advisory locks + SKIP LOCKED claim for scheduled Message dispatch; send lease + provider idempotency key; past-lease → **manual_review** (no auto-resend); failed-run monitoring; backup/upgrade smokes. Prefer one scheduler process; durable Postgres queue (pg-boss / Graphile Worker) is the next step. |
 | **Validation & business rules** | Partial — required / unique / unique groups; automations often used as rules. No dedicated validation-rules designer. |
 | **Admin config audit** | Yes — append-only `config_audits` + GraphQL `configAudits` + Setup → **Config audit** browser (filter/paginate/detail). Pack apply remains git-based. See [`security.md`](./security.md#known-gaps-close-or-test). |
@@ -64,6 +64,11 @@ Product surface for operators and implementers. For security layers see [`securi
 - Failed-run monitoring: Setup → External Flows / Tasks; optional admin email (Setup → General or `FAILED_RUN_NOTIFY*`).
 - **Scheduler today:** one enabled BFF + advisory lock + message claim locks. Enough for SMB single-node / careful HA.
 - **Next (recommended):** Postgres-backed queue (**pg-boss** or **Graphile Worker**) for retries, failed-run history, and multi-instance workers — no new infra beyond the DB you already run, and no dependence on n8n for durable operations.
+
+## Cold archive (ArchiveEngine)
+
+- Completed parents (orders, POs, work orders, …) copy to sibling **[ArchiveEngine](./archive-engine.md)** (ClickHouse + cold blobs), configured via entity `backend_config.archive` (Setup UI planned).
+- Warm retention in Postgres, then purge; region-scoped history/analytics. Implementation lives in [YuriiOsypov/ArchiveEngine](https://github.com/YuriiOsypov/ArchiveEngine), not in this repo.
 
 ## Documents & list reports
 
