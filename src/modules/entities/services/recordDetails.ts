@@ -660,7 +660,8 @@ async function displayCompactFieldValue(
       relationId,
       metadata.template,
     )
-    return option?.label ?? formatCompactValue(relationId)
+    // Prefer Display Template / name fallbacks — never echo the raw FK id.
+    return option?.label ?? '-'
   }
 
   if (isChoiceComponent(field.component)) {

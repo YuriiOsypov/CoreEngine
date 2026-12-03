@@ -137,9 +137,14 @@ export function renderTemplateLabel(
   template: string,
   row: Record<string, unknown>,
 ): string {
-  const rendered = template.replace(/\{\{\s*([\w.]+)\s*\}\}/g, (_, key) =>
-    templateTokenDisplayValue(getPathValue(row, key)),
-  )
+  const rendered = template
+    .replace(/\{\{\s*([\w.]+)\s*\}\}/g, (_, key) =>
+      templateTokenDisplayValue(getPathValue(row, key)),
+    )
+    // Drop leftover punctuation when a token was empty (e.g. ". Yuri").
+    .replace(/^[.,;:\-–—_/\\]+\s*/g, '')
+    .replace(/\s+[.,;:\-–—_/\\]+$/g, '')
+    .replace(/\s{2,}/g, ' ')
 
   return rendered.trim() || String(row.id ?? '')
 }
@@ -153,6 +158,7 @@ export function relatedPickerLabel(
   } = {},
 ): string {
   const displayField = options.displayField || 'name'
+  const id = String(row.id ?? '')
   const template = options.template?.trim()
   if (template) {
     const fields = extractTemplateFields(template)
@@ -164,14 +170,18 @@ export function relatedPickerLabel(
       : template
     if (withoutId && shouldUseTemplateForRelatedLabel(withoutId)) {
       const label = renderTemplateLabel(withoutId, row)
-      if (label && label !== String(row.id ?? '')) return label
+      if (label && label !== id) return label
     }
   }
   const fromField = row[displayField]
   if (fromField !== null && fromField !== undefined && String(fromField).trim()) {
     return String(fromField)
   }
-  return String(row.id ?? '')
+  // Template tokens / preferred display field can be empty (e.g. booking patients
+  // with system `name` only while DT is {{last_name}} {{first_name}}).
+  const fallback = relatedRecordFallbackLabel(row, id)
+  if (fallback && fallback !== id) return fallback
+  return id
 }
 
 export function resolvePrimaryKeyRecordLabel(
@@ -194,6 +204,11 @@ export function resolvePrimaryKeyRecordLabel(
   return rendered || pkValue
 }
 
+/** System auto-numbers (0002, 0096) must not win over Display Template / email. */
+function isLikelyAutoNumberLabel(value: string): boolean {
+  return /^\d{2,}$/.test(value.trim())
+}
+
 export function formatUserLabel(
   record: Record<string, unknown> | null | undefined,
 ): string {
@@ -205,10 +220,13 @@ export function formatUserLabel(
     .trim()
   if (fullName) return fullName
 
-  for (const field of ['email', 'name', 'title', 'label', 'display_name'] as const) {
+  for (const field of ['name', 'title', 'label', 'display_name', 'email'] as const) {
     const value = record[field]
     if (value !== null && value !== undefined && value !== '') {
-      return String(value)
+      const text = String(value).trim()
+      if (!text) continue
+      if (field === 'name' && isLikelyAutoNumberLabel(text)) continue
+      return text
     }
   }
 
@@ -232,7 +250,10 @@ export function relatedRecordFallbackLabel(value: unknown, id?: unknown): string
         displayValue !== '' &&
         typeof displayValue !== 'object'
       ) {
-        return String(displayValue)
+        const text = String(displayValue).trim()
+        if (!text) continue
+        if (field === 'name' && isLikelyAutoNumberLabel(text)) continue
+        return text
       }
     }
   }

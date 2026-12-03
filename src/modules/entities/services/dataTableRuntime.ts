@@ -18,7 +18,6 @@ import {
   defaultDateDisplayFormat,
   defaultDateTimeDisplayFormat,
   effectiveDateDisplayFormat,
-  formatDateValue,
 } from '@/core/dateFormatting'
 import { SYSTEM_AUDIT_USER_DISPLAY_FIELDS } from '@/core/layoutFieldRules'
 import { isUsersAssetCollection } from '@/core/usersField'
@@ -482,18 +481,14 @@ export function renderDataTableRowValues(
   m2oTemplates: Map<string, string>,
   m2oCollections: Map<string, string>,
   choiceLabels: Map<string, Map<string, string>>,
-  dateFormats: Map<string, string> = new Map(),
+  _dateFormats: Map<string, string> = new Map(),
   resolvedPaths: ResolvedDataTableFieldPath[] = [],
   m2mJunctionByField: Map<string, string> = new Map(),
 ): Record<string, unknown> {
   const rendered = { ...row }
 
-  for (const [field, format] of dateFormats) {
-    const value = rendered[field]
-    if (value !== null && value !== undefined) {
-      rendered[field] = formatDateValue(value, format)
-    }
-  }
+  // Dates stay as ISO here — CrmDataTable formats via column.format once.
+  // Pre-formatting then formatting again shifted list times +1h vs detail.
 
   applyNestedColumnValues(rendered, row, resolvedPaths, choiceLabels)
 

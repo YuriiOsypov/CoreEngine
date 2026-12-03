@@ -33,6 +33,7 @@ import { isChoiceOption, filesSettings } from '@/core/fieldHelpers'
 import { resolveRecordKey } from '@/core/utils/object'
 import {
   choiceLabel,
+  DISPLAY_FIELD_CANDIDATES,
   extractRelationFieldId,
   extractTemplateFields,
   humanizeFieldName,
@@ -89,6 +90,27 @@ const PICKLIST_COMPONENTS = new Set([
   'SelectButton',
   'MultiSelect',
 ])
+
+/** Fields needed to resolve Display Template + name/title fallbacks for M2O labels. */
+function relatedLabelRequestFields(
+  relatedFields: FieldDefinition[],
+  displayField: string,
+  templateFields: string[],
+  extra: string[] = [],
+): string[] {
+  const fallbackFields = DISPLAY_FIELD_CANDIDATES.filter(
+    (candidate) =>
+      candidate !== 'id' &&
+      relatedFields.some((field) => keysEqual(field.field, candidate)),
+  )
+  return Array.from(
+    new Set(
+      ['id', displayField, ...templateFields, ...fallbackFields, ...extra].filter(
+        Boolean,
+      ),
+    ),
+  )
+}
 type RegistrySnapshot = {
   collections: CollectionDefinition[]
   fields: FieldDefinition[]
@@ -759,8 +781,11 @@ export async function searchRelatedCollectionOptions(
       ? displayField
       : null) ||
     'id'
-  const fields = Array.from(
-    new Set(['id', displayField, sortField, ...templateFields].filter(Boolean)),
+  const fields = relatedLabelRequestFields(
+    relatedFields,
+    displayField,
+    templateFields,
+    [sortField],
   )
 
   try {
@@ -1006,12 +1031,10 @@ export async function fetchRelatedCollectionOptionById(
   )
   const templateFields = resolvedTemplate ? extractTemplateFields(resolvedTemplate) : []
   const displayField = relatedRecordDisplayField(relatedFields)
-  const fields = Array.from(
-    new Set([
-      'id',
-      displayField,
-      ...templateFields,
-    ]),
+  const fields = relatedLabelRequestFields(
+    relatedFields,
+    displayField,
+    templateFields,
   )
   const useTemplate = shouldUseTemplateForRelatedLabel(resolvedTemplate, templateFields)
 

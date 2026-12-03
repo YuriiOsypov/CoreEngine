@@ -7,7 +7,6 @@ import {
 import {
   isRelatedValueField,
   relatedFieldRelationId,
-  formatFieldDisplayValue,
 } from '@/core/fieldHelpers'
 import { useTranslation } from '@/core/translation'
 
@@ -81,7 +80,8 @@ export function useRelatedDisplayLabels(entity: () => string) {
       }
 
       restricted[field.field] = false
-      labels[field.field] = option?.label ?? formatFieldDisplayValue(relationId)
+      // Never echo the raw FK — keep empty until a Display Template / fallback label exists.
+      labels[field.field] = option?.label ?? ''
     } finally {
       requests.delete(key)
     }

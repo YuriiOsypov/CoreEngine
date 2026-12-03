@@ -13,7 +13,20 @@ interface DateFieldDefinition {
 const FORMAT_TOKENS = /yyyy|YYYY|uuuu|MMMM|MMM|yy|YY|uu|y|u|MM|M|mm|m|dd|DD|d|HH|H|hh|h|ss|s|a|A/g
 const DATE_FORMAT_TOKENS = /yyyy|YYYY|uuuu|MMMM|MMM|yy|YY|uu|y|u|MM|M|dd|DD|d/g
 
+/** Already-rendered list/detail labels — do not parse + re-zone (avoids +1h drift). */
+function isPreformattedDisplayDate(value: string): boolean {
+  const trimmed = value.trim()
+  if (!trimmed) return false
+  // ISO / epoch inputs must still go through org-TZ conversion.
+  if (/^\d{4}-\d{2}-\d{2}/.test(trimmed)) return false
+  if (/^\d+$/.test(trimmed)) return false
+  return /[./]\d{2}[./]|[./]\d{4}|^\d{1,2}\s+[A-Za-z]/.test(trimmed)
+}
+
 export function formatDateValue(value: unknown, format: string): string {
+  if (typeof value === 'string' && isPreformattedDisplayDate(value)) {
+    return value
+  }
   const date = toDate(value)
   if (!date) return value === null || value === undefined ? '' : String(value)
   const dateOnly = isDateOnlyValue(value)
