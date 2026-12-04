@@ -46,12 +46,12 @@ beforeEach(async () => {
     [ROLE_ID],
   )
   await db.query(
-    `INSERT INTO public.app_regions (id, name, is_active) VALUES ($1, 'Default', true)`,
+    `INSERT INTO public.app_locations (id, name, is_active) VALUES ($1, 'Default', true)`,
     [REGION_ID],
   )
   await db.query(
     `INSERT INTO public.app_users
-       (id, role_id, backend_user_id, is_active, region_id, access_all_regions, email)
+       (id, role_id, backend_user_id, is_active, location_id, access_all_locations, email)
      VALUES
        ($1, $4, 'me', true, $5, false, 'me@example.com'),
        ($2, $4, 'mate', true, $5, false, 'mate@example.com'),

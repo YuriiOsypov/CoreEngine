@@ -1,6 +1,6 @@
 /**
- * PGlite: postgresFetchMe loads regionId / accessAllRegions from app_users,
- * then applyRegionContext scopes from those DB fields (not request headers).
+ * PGlite: postgresFetchMe loads regionId / accessAllLocations from app_users,
+ * then applyLocationContext scopes from those DB fields (not request headers).
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { PGlite } from '@electric-sql/pglite'
@@ -19,7 +19,7 @@ vi.mock('../db/pool.js', () => ({
 }))
 
 const { postgresFetchMe } = await import('./postgresUsers.js')
-const { applyRegionContext, resolveRegionScope } = await import('../auth/regionContext.js')
+const { applyLocationContext, resolveLocationScope } = await import('../auth/locationContext.js')
 
 const ROLE_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
 const USER_ID = '11111111-1111-4111-8111-111111111111'
@@ -38,7 +38,7 @@ beforeEach(async () => {
     [ROLE_ID],
   )
   await db.query(
-    `INSERT INTO public.app_regions (id, name, is_active) VALUES
+    `INSERT INTO public.app_locations (id, name, is_active) VALUES
        ($1, 'Default', true),
        ($2, 'Closed', false)`,
     [REGION_ID, DEAD_REGION],
@@ -51,13 +51,13 @@ afterAll(async () => {
 
 async function seedUser(opts: {
   backendUserId: string
-  regionId: string | null
-  accessAllRegions?: boolean
+  locationId: string | null
+  accessAllLocations?: boolean
   isActive?: boolean
 }): Promise<void> {
   await db.query(
     `INSERT INTO public.app_users
-       (id, role_id, backend_user_id, is_active, region_id, access_all_regions,
+       (id, role_id, backend_user_id, is_active, location_id, access_all_locations,
         email, first_name, last_name)
      VALUES ($1, $2, $3, $4, $5::uuid, $6, 'u@example.com', 'Ada', 'Rep')`,
     [
@@ -65,8 +65,8 @@ async function seedUser(opts: {
       ROLE_ID,
       opts.backendUserId,
       opts.isActive ?? true,
-      opts.regionId,
-      opts.accessAllRegions ?? false,
+      opts.locationId,
+      opts.accessAllLocations ?? false,
     ],
   )
   await db.query(
@@ -77,67 +77,67 @@ async function seedUser(opts: {
 }
 
 describe('postgresFetchMe region fields (PGlite)', () => {
-  it('fills regionId from app_users.region_id', async () => {
-    await seedUser({ backendUserId: 'me', regionId: REGION_ID })
+  it('fills regionId from app_users.location_id', async () => {
+    await seedUser({ backendUserId: 'me', locationId: REGION_ID })
     const me = await postgresFetchMe('me')
     expect(me).toMatchObject({
       id: 'me',
-      regionId: REGION_ID,
-      accessAllRegions: false,
+      locationId: REGION_ID,
+      accessAllLocations: false,
       roleId: 'sales-rep',
     })
   })
 
-  it('fills accessAllRegions from app_users', async () => {
+  it('fills accessAllLocations from app_users', async () => {
     await seedUser({
       backendUserId: 'adminish',
-      regionId: null,
-      accessAllRegions: true,
+      locationId: null,
+      accessAllLocations: true,
     })
     const me = await postgresFetchMe('adminish')
-    expect(me?.regionId).toBeNull()
-    expect(me?.accessAllRegions).toBe(true)
+    expect(me?.locationId).toBeNull()
+    expect(me?.accessAllLocations).toBe(true)
   })
 
   it('returns null for deactivated users (JWT cannot ride is_active=false)', async () => {
-    await seedUser({ backendUserId: 'gone', regionId: REGION_ID, isActive: false })
+    await seedUser({ backendUserId: 'gone', locationId: REGION_ID, isActive: false })
     await expect(postgresFetchMe('gone')).resolves.toBeNull()
   })
 
-  it('applyRegionContext scopes from fetchMe regionId when region is active', async () => {
-    await seedUser({ backendUserId: 'me', regionId: REGION_ID })
+  it('applyLocationContext scopes from fetchMe regionId when region is active', async () => {
+    await seedUser({ backendUserId: 'me', locationId: REGION_ID })
     const fetched = await postgresFetchMe('me')
     expect(fetched).not.toBeNull()
-    const scoped = await applyRegionContext({
+    const scoped = await applyLocationContext({
       ...fetched!,
       adminAccess: fetched!.adminAccess,
       roleAdminAccess: fetched!.roleAdminAccess,
-      currentRegionId: null,
-      regionScope: null,
+      currentLocationId: null,
+      locationScope: null,
     })
-    expect(scoped.currentRegionId).toBe(REGION_ID)
-    expect(scoped.regionScope).toEqual({ mode: 'scoped', regionId: REGION_ID })
+    expect(scoped.currentLocationId).toBe(REGION_ID)
+    expect(scoped.locationScope).toEqual({ mode: 'scoped', locationId: REGION_ID })
   })
 
-  it('applyRegionContext denies when home region is inactive in app_regions', async () => {
-    await seedUser({ backendUserId: 'me', regionId: DEAD_REGION })
+  it('applyLocationContext denies when home location is inactive in app_locations', async () => {
+    await seedUser({ backendUserId: 'me', locationId: DEAD_REGION })
     const fetched = await postgresFetchMe('me')
-    expect(fetched?.regionId).toBe(DEAD_REGION)
-    expect(await resolveRegionScope({ ...fetched!, currentRegionId: null, regionScope: null })).toEqual({
+    expect(fetched?.locationId).toBe(DEAD_REGION)
+    expect(await resolveLocationScope({ ...fetched!, currentLocationId: null, locationScope: null })).toEqual({
       mode: 'deny',
-      regionId: null,
+      locationId: null,
     })
   })
 
   it('all-regions grant resolves to mode all without a request region', async () => {
     await seedUser({
       backendUserId: 'all',
-      regionId: null,
-      accessAllRegions: true,
+      locationId: null,
+      accessAllLocations: true,
     })
     const fetched = await postgresFetchMe('all')
     expect(
-      await resolveRegionScope({ ...fetched!, currentRegionId: null, regionScope: null }),
-    ).toEqual({ mode: 'all', regionId: null })
+      await resolveLocationScope({ ...fetched!, currentLocationId: null, locationScope: null }),
+    ).toEqual({ mode: 'all', locationId: null })
   })
 })

@@ -23,7 +23,7 @@ import {
 } from '@/core/navigation/navTargetRoute'
 import { currentUser } from '@/core/currentUser'
 import { fileAssetUrl } from '@/core/graphql/filesProxy'
-import { fetchAvailableRegions } from '@/core/graphql/regionContextApi'
+import { fetchAvailableLocations } from '@/core/graphql/locationContextApi'
 import { orgLogoFileId } from '@/core/orgLocale'
 import { getEffectiveSetupAccess } from '@/core/setupAccess'
 import { canUseBffAuth, logoutWithBff } from '@/core/auth/session'
@@ -31,7 +31,7 @@ import AppearanceMenu from './AppearanceMenu.vue'
 import CrmRegistryIcon from './CrmRegistryIcon.vue'
 import FavoriteLabelDialog from './FavoriteLabelDialog.vue'
 import RolePreviewSelector from './RolePreviewSelector.vue'
-import RegionContextSelector from './RegionContextSelector.vue'
+import LocationContextSelector from './LocationContextSelector.vue'
 import type { NavLink } from '@/interfaces'
 
 const props = withDefaults(
@@ -107,7 +107,7 @@ const renameFavId = ref<string | null>(null)
 const renameLabelDialogVisible = ref(false)
 const renameLabelInitial = ref('')
 const translationLanguage = ref<TranslationLanguage>(getTranslationLanguage())
-const currentRegionLabel = ref('')
+const currentLocationLabel = ref('')
 const translationLanguageOptions = computed(() =>
   TRANSLATION_LANGUAGE_OPTIONS.map((option) => ({
     ...option,
@@ -118,25 +118,25 @@ const translationLanguageOptions = computed(() =>
   })),
 )
 
-function handleRegionChanged(_regionId: string | null, label: string): void {
-  currentRegionLabel.value = label.trim()
+function handleLocationChanged(_locationId: string | null, label: string): void {
+  currentLocationLabel.value = label.trim()
 }
 
-async function loadCurrentRegionLabel(): Promise<void> {
+async function loadCurrentLocationLabel(): Promise<void> {
   try {
     const user = await currentUser()
-    if (user.accessAllRegions) {
-      currentRegionLabel.value = t('app.regionContextAll', 'All regions')
+    if (user.accessAllLocations) {
+      currentLocationLabel.value = t('app.locationContextAll', 'All locations')
       return
     }
-    const regionId = user.regionId?.trim() || user.currentRegionId?.trim() || ''
-    if (!regionId) {
-      currentRegionLabel.value = ''
+    const locationId = user.locationId?.trim() || user.currentLocationId?.trim() || ''
+    if (!locationId) {
+      currentLocationLabel.value = ''
       return
     }
-    const regions = await fetchAvailableRegions()
-    const matched = regions.find((region) => region.id === regionId)
-    currentRegionLabel.value = matched?.name?.trim() || regionId
+    const locations = await fetchAvailableLocations()
+    const matched = locations.find((location) => location.id === locationId)
+    currentLocationLabel.value = matched?.name?.trim() || locationId
   } catch {
     // Keep whatever label we already have (e.g. from the popover selector).
   }
@@ -273,7 +273,7 @@ async function handleLogout(): Promise<void> {
 onMounted(async () => {
   void reload()
   // Region label must load with the header — selector lives in a lazy Popover.
-  void loadCurrentRegionLabel()
+  void loadCurrentLocationLabel()
   try {
     const [user, setupAccess] = await Promise.all([
       currentUser(),
@@ -334,10 +334,10 @@ defineExpose({ reload })
       <span class="app-top-bar__brand-text">{{ brandLabel }}</span>
     </button>
     <span
-      v-if="currentRegionLabel"
-      class="app-top-bar__region"
-      :title="currentRegionLabel"
-    >{{ currentRegionLabel }}</span>
+      v-if="currentLocationLabel"
+      class="app-top-bar__location"
+      :title="currentLocationLabel"
+    >{{ currentLocationLabel }}</span>
 
     <span
       v-if="props.sandbox"
@@ -493,7 +493,7 @@ defineExpose({ reload })
             @preview-active="emit('preview-active', $event)"
             @preview-label="emit('preview-label', $event)"
           />
-          <RegionContextSelector @region-changed="handleRegionChanged" />
+          <LocationContextSelector @location-changed="handleLocationChanged" />
           <div class="app-top-bar__user-row">
             <label
               class="text-muted-color text-[0.8rem] font-semibold"

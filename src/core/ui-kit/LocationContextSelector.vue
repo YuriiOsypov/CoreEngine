@@ -1,6 +1,6 @@
 <script lang="ts">
 export default {
-  name: 'RegionContextSelector',
+  name: 'LocationContextSelector',
 }
 </script>
 
@@ -8,17 +8,17 @@ export default {
 import { computed, onMounted, ref, watch } from 'vue'
 import { useToast } from 'openvue/usetoast'
 import { clearCurrentUserCache, currentUser } from '@/core/currentUser'
-import { clearCurrentRegion } from '@/core/regionContext'
+import { clearCurrentLocation } from '@/core/locationContext'
 import {
-  fetchAvailableRegions,
-  updateMyRegion,
-} from '@/core/graphql/regionContextApi'
+  fetchAvailableLocations,
+  updateMyLocation,
+} from '@/core/graphql/locationContextApi'
 import { useTranslation } from '@/core/translation'
 
-const ALL_REGIONS_VALUE = ''
+const ALL_LOCATIONS_VALUE = ''
 
 const emit = defineEmits<{
-  'region-changed': [regionId: string | null, label: string]
+  'location-changed': [locationId: string | null, label: string]
 }>()
 
 const { t } = useTranslation()
@@ -26,84 +26,84 @@ const toast = useToast()
 const visible = ref(false)
 const loading = ref(true)
 const saving = ref(false)
-const canSelectAllRegions = ref(false)
+const canSelectAllLocations = ref(false)
 const options = ref<Array<{ label: string; value: string }>>([])
-const selectedValue = ref(ALL_REGIONS_VALUE)
+const selectedValue = ref(ALL_LOCATIONS_VALUE)
 
-const allRegionsLabel = computed(() =>
-  t('app.regionContextAll', 'All regions'),
+const allLocationsLabel = computed(() =>
+  t('app.locationContextAll', 'All locations'),
 )
 
 const selectOptions = computed(() => {
-  if (canSelectAllRegions.value) {
+  if (canSelectAllLocations.value) {
     return [
-      { label: allRegionsLabel.value, value: ALL_REGIONS_VALUE },
+      { label: allLocationsLabel.value, value: ALL_LOCATIONS_VALUE },
       ...options.value,
     ]
   }
   return options.value
 })
 
-function resolveLabel(regionId: string | null): string {
-  if (!regionId) return allRegionsLabel.value
-  return options.value.find((opt) => opt.value === regionId)?.label || regionId
+function resolveLabel(locationId: string | null): string {
+  if (!locationId) return allLocationsLabel.value
+  return options.value.find((opt) => opt.value === locationId)?.label || locationId
 }
 
 function emitChanged(): void {
   const id = selectedValue.value.trim() || null
-  emit('region-changed', id, resolveLabel(id))
+  emit('location-changed', id, resolveLabel(id))
 }
 
 async function load(): Promise<void> {
   loading.value = true
-  clearCurrentRegion()
+  clearCurrentLocation()
   try {
     const user = await currentUser()
-    canSelectAllRegions.value = Boolean(
-      user.accessAllRegions || user.isAdmin,
+    canSelectAllLocations.value = Boolean(
+      user.accessAllLocations || user.isAdmin,
     )
-    const regions = await fetchAvailableRegions()
-    options.value = regions
-      .filter((region) => region.isActive !== false)
-      .map((region) => ({
-        label: region.name,
-        value: region.id,
+    const locations = await fetchAvailableLocations()
+    options.value = locations
+      .filter((location) => location.isActive !== false)
+      .map((location) => ({
+        label: location.name,
+        value: location.id,
       }))
 
-    if (user.accessAllRegions) {
-      selectedValue.value = ALL_REGIONS_VALUE
+    if (user.accessAllLocations) {
+      selectedValue.value = ALL_LOCATIONS_VALUE
     } else {
-      const homeId = user.regionId?.trim() || user.currentRegionId?.trim() || ''
+      const homeId = user.locationId?.trim() || user.currentLocationId?.trim() || ''
       selectedValue.value = homeId
     }
 
     visible.value =
-      options.value.length > 0 || canSelectAllRegions.value
+      options.value.length > 0 || canSelectAllLocations.value
     emitChanged()
   } catch {
     visible.value = false
-    emit('region-changed', null, '')
+    emit('location-changed', null, '')
   } finally {
     loading.value = false
   }
 }
 
 async function onSelect(value: string | null): Promise<void> {
-  const next = typeof value === 'string' ? value : ALL_REGIONS_VALUE
+  const next = typeof value === 'string' ? value : ALL_LOCATIONS_VALUE
   if (next === selectedValue.value || saving.value) return
 
   const previous = selectedValue.value
   selectedValue.value = next
-  const regionId = next.trim() || null
+  const locationId = next.trim() || null
 
-  if (!regionId && !canSelectAllRegions.value) {
+  if (!locationId && !canSelectAllLocations.value) {
     selectedValue.value = previous
     return
   }
 
   saving.value = true
   try {
-    await updateMyRegion(regionId)
+    await updateMyLocation(locationId)
     clearCurrentUserCache()
     emitChanged()
     window.location.reload()
@@ -115,7 +115,7 @@ async function onSelect(value: string | null): Promise<void> {
       detail:
         err instanceof Error && err.message.trim()
           ? err.message
-          : t('app.regionContextSaveError', 'Failed to update region.'),
+          : t('app.locationContextSaveError', 'Failed to update location.'),
       life: 4000,
     })
   } finally {
@@ -123,7 +123,7 @@ async function onSelect(value: string | null): Promise<void> {
   }
 }
 
-watch(allRegionsLabel, () => emitChanged())
+watch(allLocationsLabel, () => emitChanged())
 
 onMounted(() => {
   void load()
@@ -137,12 +137,12 @@ onMounted(() => {
   >
     <label
       class="text-muted-color text-[0.8rem] font-semibold"
-      for="crm-topbar-region"
+      for="crm-topbar-location"
     >
-      {{ t('app.regionContext', 'Region') }}
+      {{ t('app.locationContext', 'Location') }}
     </label>
     <Select
-      id="crm-topbar-region"
+      id="crm-topbar-location"
       :model-value="selectedValue"
       :options="selectOptions"
       option-label="label"
@@ -151,7 +151,7 @@ onMounted(() => {
       class="w-full"
       :loading="saving"
       :disabled="saving"
-      :placeholder="t('app.regionContextPlaceholder', 'Select region')"
+      :placeholder="t('app.locationContextPlaceholder', 'Select location')"
       @update:model-value="onSelect"
     />
   </div>

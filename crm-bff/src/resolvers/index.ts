@@ -46,7 +46,7 @@ import {
 } from '../auth/accessGuards.js'
 import { resolveListVisibility } from '../auth/listVisibility.js'
 import { actorIdFromMe, applyRolePreview } from '../auth/rolePreview.js'
-import { listAvailableRegionIdsForMe } from '../auth/regionContext.js'
+import { listAvailableLocationIdsForMe } from '../auth/locationContext.js'
 // Re-export for existing tests / callers.
 export {
   requireAdminAccess,
@@ -103,7 +103,7 @@ import {
   setAppUserPassword,
   updateAppRole,
   updateAppUser,
-  updateMyRegion,
+  updateMyLocation,
 } from '../services/userAdminService.js'
 import { transferOwnedRecords } from '../services/ownerTransfer.js'
 import {
@@ -149,13 +149,13 @@ import {
   updateAppTeam,
 } from '../services/teamAdminService.js'
 import {
-  createAppRegion,
-  deleteAppRegion,
-  listAppRegionsAdmin,
-  updateAppRegion,
-  type CreateAppRegionInput,
-  type UpdateAppRegionInput,
-} from '../services/regionAdminService.js'
+  createAppLocation,
+  deleteAppLocation,
+  listAppLocationsAdmin,
+  updateAppLocation,
+  type CreateAppLocationInput,
+  type UpdateAppLocationInput,
+} from '../services/locationAdminService.js'
 import type { MeUser } from '../adapters/usersAdapter.js'
 import { clearCrmStorageCache } from '../schema/crmStorage.js'
 import {
@@ -164,11 +164,11 @@ import {
 } from '../schema/archiveConfig.js'
 import {
   parseAccountability,
-  parseShareAcrossRegions,
+  parseShareAcrossLocations,
   readDefaultFieldSensitivity,
   readInternal,
   readNote,
-  readShareAcrossRegions,
+  readShareAcrossLocations,
   resolveEntityAccountability,
   updateEntityMeta,
   type EntityAccountability,
@@ -390,8 +390,8 @@ function mapEntityBase(row: Record<string, unknown>, language?: string | null) {
     rowLevelReadAlsoIfSameRole: readReadAlsoIfSameRole(backendConfig),
     rowLevelReadAlsoIfSameTeam: readReadAlsoIfSameTeam(backendConfig),
     rowLevelFilterByUserRegion: readFilterByUserRegion(backendConfig),
-    shareAcrossRegions:
-      readShareAcrossRegions(backendConfig) ||
+    shareAcrossLocations:
+      readShareAcrossLocations(backendConfig) ||
       isRegionlessFullProfileEntity(String(row.api_name)),
     archive: readArchiveConfig(backendConfig),
     internal: readInternal(backendConfig),
@@ -971,13 +971,13 @@ export const resolvers = {
       return listAppTeamsAdmin()
     },
 
-    appRegionsAdmin: async (
+    appLocationsAdmin: async (
       _: unknown,
       __: unknown,
       ctx: GraphQlAuthContext,
     ) => {
       await requireAdminAccess(ctx)
-      return listAppRegionsAdmin()
+      return listAppLocationsAdmin()
     },
 
     rolePermissions: async (
@@ -1042,8 +1042,8 @@ export const resolvers = {
       if (!previewRaw || !(me.adminAccess || me.roleAdminAccess)) {
         return {
           ...me,
-          accessAllRegions: Boolean(me.accessAllRegions),
-          currentRegionId: me.currentRegionId ?? null,
+          accessAllLocations: Boolean(me.accessAllLocations),
+          currentLocationId: me.currentLocationId ?? null,
           rolePreviewActorId: null,
         }
       }
@@ -1051,36 +1051,36 @@ export const resolvers = {
         const previewed = await applyRolePreview(me, previewRaw)
         return {
           ...me,
-          accessAllRegions: Boolean(me.accessAllRegions),
-          currentRegionId: me.currentRegionId ?? null,
+          accessAllLocations: Boolean(me.accessAllLocations),
+          currentLocationId: me.currentLocationId ?? null,
           rolePreviewActorId: previewed.id ?? null,
         }
       } catch {
         return {
           ...me,
-          accessAllRegions: Boolean(me.accessAllRegions),
-          currentRegionId: me.currentRegionId ?? null,
+          accessAllLocations: Boolean(me.accessAllLocations),
+          currentLocationId: me.currentLocationId ?? null,
           rolePreviewActorId: null,
         }
       }
     },
 
-    availableRegions: async (
+    availableLocations: async (
       _: unknown,
       __: unknown,
       ctx: GraphQlAuthContext,
     ) => {
       // Home-region / create pickers: admin or all-regions → every active region;
-      // scoped users → only listAvailableRegionIdsForMe (usually their home).
+      // scoped users → only listAvailableLocationIdsForMe (usually their home).
       const me = await requireAuthenticatedUser(ctx)
       const allowAll = Boolean(
-        me.accessAllRegions || me.adminAccess || me.roleAdminAccess,
+        me.accessAllLocations || me.adminAccess || me.roleAdminAccess,
       )
-      const active = (await listAppRegionsAdmin()).filter(
+      const active = (await listAppLocationsAdmin()).filter(
         (region) => region.isActive,
       )
       if (allowAll) return active
-      const allowed = new Set(await listAvailableRegionIdsForMe(me))
+      const allowed = new Set(await listAvailableLocationIdsForMe(me))
       return active.filter((region) => allowed.has(region.id))
     },
 
@@ -1933,7 +1933,7 @@ export const resolvers = {
           rowLevelReadAlsoIfSameRole?: boolean | null
           rowLevelReadAlsoIfSameTeam?: boolean | null
           rowLevelFilterByUserRegion?: boolean | null
-          shareAcrossRegions?: boolean | null
+          shareAcrossLocations?: boolean | null
           archive?: unknown
         }
       },
@@ -1977,10 +1977,10 @@ export const resolvers = {
         input.rowLevelFilterByUserRegion === undefined
           ? undefined
           : parseFilterByUserRegion(input.rowLevelFilterByUserRegion)
-      const shareAcrossRegions =
-        input.shareAcrossRegions === undefined
+      const shareAcrossLocations =
+        input.shareAcrossLocations === undefined
           ? undefined
-          : parseShareAcrossRegions(input.shareAcrossRegions)
+          : parseShareAcrossLocations(input.shareAcrossLocations)
       const archive =
         input.archive === undefined
           ? undefined
@@ -2010,7 +2010,7 @@ export const resolvers = {
         rowLevelReadAlsoIfSameRole: beforeMapped.rowLevelReadAlsoIfSameRole,
         rowLevelReadAlsoIfSameTeam: beforeMapped.rowLevelReadAlsoIfSameTeam,
         rowLevelFilterByUserRegion: beforeMapped.rowLevelFilterByUserRegion,
-        shareAcrossRegions: beforeMapped.shareAcrossRegions,
+        shareAcrossLocations: beforeMapped.shareAcrossLocations,
         archive: beforeMapped.archive,
       }
 
@@ -2030,21 +2030,21 @@ export const resolvers = {
         rowLevelReadAlsoIfSameRole,
         rowLevelReadAlsoIfSameTeam,
         rowLevelFilterByUserRegion,
-        shareAcrossRegions,
+        shareAcrossLocations,
         archive,
       }
       await updateEntityMeta(entityApiName, after)
       clearCrmStorageCache()
       const shareToggled =
-        shareAcrossRegions !== undefined &&
-        Boolean(before.shareAcrossRegions) !== Boolean(shareAcrossRegions)
+        shareAcrossLocations !== undefined &&
+        Boolean(before.shareAcrossLocations) !== Boolean(shareAcrossLocations)
       await recordConfigAudit(me, {
         action: 'UPDATE',
         resourceType: 'entity',
         resourceKey: entityApiName,
         summary: shareToggled
-          ? `Updated entity meta ${entityApiName} (shareAcrossRegions ${
-              shareAcrossRegions ? 'on' : 'off'
+          ? `Updated entity meta ${entityApiName} (shareAcrossLocations ${
+              shareAcrossLocations ? 'on' : 'off'
             })`
           : `Updated entity meta ${entityApiName}`,
         before,
@@ -2216,8 +2216,8 @@ export const resolvers = {
           firstName?: string | null
           lastName?: string | null
           roleId?: string | null
-          regionId?: string | null
-          accessAllRegions?: boolean | null
+          locationId?: string | null
+          accessAllLocations?: boolean | null
           password?: string | null
           isActive?: boolean | null
         }
@@ -2234,8 +2234,8 @@ export const resolvers = {
         after: {
           email: args.input.email,
           roleId: args.input.roleId,
-          regionId: args.input.regionId,
-          accessAllRegions: args.input.accessAllRegions,
+          locationId: args.input.locationId,
+          accessAllLocations: args.input.accessAllLocations,
           isActive: args.input.isActive,
           passwordSet: Boolean(args.input.password),
         },
@@ -2252,8 +2252,8 @@ export const resolvers = {
           firstName?: string | null
           lastName?: string | null
           roleId?: string | null
-          regionId?: string | null
-          accessAllRegions?: boolean | null
+          locationId?: string | null
+          accessAllLocations?: boolean | null
           isActive?: boolean | null
         }
       },
@@ -2272,9 +2272,9 @@ export const resolvers = {
       return updated
     },
 
-    updateMyRegion: async (
+    updateMyLocation: async (
       _: unknown,
-      args: { regionId?: string | null },
+      args: { locationId?: string | null },
       ctx: GraphQlAuthContext,
     ) => {
       const me = await requireAuthenticatedUser(ctx, {
@@ -2283,31 +2283,31 @@ export const resolvers = {
       const userId = typeof me.id === 'string' ? me.id.trim() : ''
       if (!userId) throw new Error('Authentication required')
 
-      const allowAllRegions = Boolean(
-        me.accessAllRegions || me.adminAccess || me.roleAdminAccess,
+      const allowAllLocations = Boolean(
+        me.accessAllLocations || me.adminAccess || me.roleAdminAccess,
       )
-      const regionId =
-        args.regionId === undefined || args.regionId === null
+      const locationId =
+        args.locationId === undefined || args.locationId === null
           ? null
-          : String(args.regionId).trim() || null
+          : String(args.locationId).trim() || null
 
-      const allowedRegionIds = allowAllRegions
+      const allowedLocationIds = allowAllLocations
         ? undefined
-        : await listAvailableRegionIdsForMe(me)
-      const updated = await updateMyRegion(userId, regionId, {
-        allowAllRegions,
-        allowedRegionIds,
+        : await listAvailableLocationIdsForMe(me)
+      const updated = await updateMyLocation(userId, locationId, {
+        allowAllLocations,
+        allowedLocationIds,
       })
       await recordConfigAudit(me, {
         action: 'UPDATE',
         resourceType: 'user',
         resourceKey: userId,
-        summary: regionId
-          ? `Updated own home region to ${regionId}`
-          : 'Updated own region access to all regions',
+        summary: locationId
+          ? `Updated own home location to ${locationId}`
+          : 'Updated own location access to all locations',
         after: {
-          regionId: updated.regionId,
-          accessAllRegions: updated.accessAllRegions,
+          locationId: updated.locationId,
+          accessAllLocations: updated.accessAllLocations,
         },
       })
 
@@ -2316,8 +2316,8 @@ export const resolvers = {
       })
       return {
         ...next,
-        accessAllRegions: Boolean(next.accessAllRegions),
-        currentRegionId: next.currentRegionId ?? null,
+        accessAllLocations: Boolean(next.accessAllLocations),
+        currentLocationId: next.currentLocationId ?? null,
         rolePreviewActorId: null,
       }
     },
@@ -2395,13 +2395,13 @@ export const resolvers = {
       return updated
     },
 
-    createAppRegion: async (
+    createAppLocation: async (
       _: unknown,
-      args: { input: CreateAppRegionInput },
+      args: { input: CreateAppLocationInput },
       ctx: GraphQlAuthContext,
     ) => {
       const me = await requireAdminAccess(ctx)
-      const created = await createAppRegion(args.input)
+      const created = await createAppLocation(args.input)
       await recordConfigAudit(me, {
         action: 'CREATE',
         resourceType: 'region',
@@ -2412,17 +2412,17 @@ export const resolvers = {
       return created
     },
 
-    updateAppRegion: async (
+    updateAppLocation: async (
       _: unknown,
       args: {
         id: string
-        input: UpdateAppRegionInput
+        input: UpdateAppLocationInput
       },
       ctx: GraphQlAuthContext,
     ) => {
       const me = await requireAdminAccess(ctx)
       const id = String(args.id)
-      const updated = await updateAppRegion(id, args.input ?? {})
+      const updated = await updateAppLocation(id, args.input ?? {})
       await recordConfigAudit(me, {
         action: 'UPDATE',
         resourceType: 'region',
@@ -2433,14 +2433,14 @@ export const resolvers = {
       return updated
     },
 
-    deleteAppRegion: async (
+    deleteAppLocation: async (
       _: unknown,
       args: { id: string },
       ctx: GraphQlAuthContext,
     ) => {
       const me = await requireAdminAccess(ctx)
       const id = String(args.id)
-      const ok = await deleteAppRegion(id)
+      const ok = await deleteAppLocation(id)
       await recordConfigAudit(me, {
         action: 'DELETE',
         resourceType: 'region',

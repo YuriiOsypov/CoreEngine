@@ -26,7 +26,7 @@ export const AUTHENTICATED_QUERIES = new Set([
   'recentRecordViews',
   'myRolePermissions',
   'me',
-  'availableRegions',
+  'availableLocations',
   'presets',
   'dashboards',
   'panels',
@@ -41,7 +41,7 @@ export const AUTHENTICATED_MUTATIONS = new Set([
   // Admins: any group. Non-admins with canAuthorReports: report/full only (own role).
   'upsertLayoutSetting',
   'deleteLayoutSetting',
-  'updateMyRegion',
+  'updateMyLocation',
 ])
 
 /** `requireAdminAccess` — Setup / registry / admin ops. */
@@ -52,7 +52,7 @@ export const ADMIN_QUERIES = new Set([
   'appRolesAdmin',
   'appUsersAdmin',
   'appTeamsAdmin',
-  'appRegionsAdmin',
+  'appLocationsAdmin',
   'rolePermissions',
   'permissionEntities',
   'scheduledTasks',
@@ -87,9 +87,9 @@ export const ADMIN_MUTATIONS = new Set([
   'updateAppTeam',
   'deleteAppTeam',
   'replaceTeamMembers',
-  'createAppRegion',
-  'updateAppRegion',
-  'deleteAppRegion',
+  'createAppLocation',
+  'updateAppLocation',
+  'deleteAppLocation',
   'replaceRolePermissions',
   'setFieldIsUnique',
   'createRegistryField',

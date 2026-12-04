@@ -6,7 +6,7 @@ const resolveRoleOwnerBypass = vi.fn()
 const loadM2ORelations = vi.fn()
 const loadO2MRelations = vi.fn()
 const loadPromotedFields = vi.fn()
-const resolveRegionScope = vi.fn()
+const resolveLocationScope = vi.fn()
 
 vi.mock('./rolePermissions.js', () => ({
   resolveRoleOwnerBypass: (...args: unknown[]) => resolveRoleOwnerBypass(...args),
@@ -26,8 +26,8 @@ vi.mock('../schema/crmStorage.js', () => ({
   loadPromotedFields: (...args: unknown[]) => loadPromotedFields(...args),
 }))
 
-vi.mock('../auth/regionContext.js', () => ({
-  resolveRegionScope: (...args: unknown[]) => resolveRegionScope(...args),
+vi.mock('../auth/locationContext.js', () => ({
+  resolveLocationScope: (...args: unknown[]) => resolveLocationScope(...args),
 }))
 
 import {
@@ -57,9 +57,9 @@ import {
   readRowLevelSecurity,
   resolveReadPeerOwnerIds,
   ROW_OWNER_FIELD,
-  ROW_REGION_FIELD,
-  mergeRegionFilter,
-  assertRecordRegion,
+  ROW_LOCATION_FIELD,
+  mergeLocationFilter,
+  assertRecordLocation,
 } from './rowLevelSecurity.js'
 import { query } from '../db/pool.js'
 
@@ -106,8 +106,8 @@ function me(partial: Partial<MeUser> & { id: string }): MeUser {
     roleName: partial.roleName ?? null,
     roleAdminAccess: partial.roleAdminAccess ?? false,
     canAuthorReports: partial.canAuthorReports ?? false,
-    regionId: partial.regionId ?? null,
-    accessAllRegions: partial.accessAllRegions ?? false,
+    locationId: partial.locationId ?? null,
+    accessAllLocations: partial.accessAllLocations ?? false,
     mustChangePassword: partial.mustChangePassword ?? false,
   }
 }
@@ -115,8 +115,8 @@ function me(partial: Partial<MeUser> & { id: string }): MeUser {
 beforeEach(() => {
   loadPromotedFields.mockReset()
   loadPromotedFields.mockResolvedValue([])
-  resolveRegionScope.mockReset()
-  resolveRegionScope.mockResolvedValue({ mode: 'all', regionId: null })
+  resolveLocationScope.mockReset()
+  resolveLocationScope.mockResolvedValue({ mode: 'all', locationId: null })
 })
 
 describe('rowLevelSecurity parse', () => {
@@ -275,53 +275,53 @@ describe('normalizePeerOwnerIds / resolveReadPeerOwnerIds', () => {
 
 describe('region criteria', () => {
   it('merges region_id into filters', () => {
-    expect(mergeRegionFilter(null, 'reg-1')).toEqual({
-      [ROW_REGION_FIELD]: { _eq: 'reg-1' },
+    expect(mergeLocationFilter(null, 'reg-1')).toEqual({
+      [ROW_LOCATION_FIELD]: { _eq: 'reg-1' },
     })
     expect(
-      mergeRegionFilter({ [ROW_OWNER_FIELD]: { _eq: 'u1' } }, 'reg-1'),
+      mergeLocationFilter({ [ROW_OWNER_FIELD]: { _eq: 'u1' } }, 'reg-1'),
     ).toEqual({
       _and: [
         { [ROW_OWNER_FIELD]: { _eq: 'u1' } },
-        { [ROW_REGION_FIELD]: { _eq: 'reg-1' } },
+        { [ROW_LOCATION_FIELD]: { _eq: 'reg-1' } },
       ],
     })
   })
 
-  it('asserts matching region and denies mismatch / missing', () => {
+  it('asserts matching location and denies mismatch / missing', () => {
     expect(() =>
-      assertRecordRegion(me({ id: 'u1', regionId: 'reg-1' }), 'patient', {
-        region_id: 'reg-1',
+      assertRecordLocation(me({ id: 'u1', locationId: 'reg-1' }), 'patient', {
+        location_id: 'reg-1',
       }),
     ).not.toThrow()
     expect(() =>
-      assertRecordRegion(me({ id: 'u1', regionId: 'reg-1' }), 'patient', {
-        region_id: 'reg-2',
+      assertRecordLocation(me({ id: 'u1', locationId: 'reg-1' }), 'patient', {
+        location_id: 'reg-2',
       }),
     ).toThrow('Permission denied: read on patient')
     expect(() =>
-      assertRecordRegion(me({ id: 'u1' }), 'patient', { region_id: 'reg-1' }),
+      assertRecordLocation(me({ id: 'u1' }), 'patient', { location_id: 'reg-1' }),
     ).toThrow('Permission denied: read on patient')
   })
 
-  it('folds region into assertOwnerAccessIfNeeded even for Modify all', async () => {
+  it('folds location into assertOwnerAccessIfNeeded even for Modify all', async () => {
     clearRowLevelSecurityCache()
-    loadPromotedFields.mockResolvedValue([{ apiName: ROW_REGION_FIELD }])
-    resolveRegionScope.mockResolvedValue({ mode: 'scoped', regionId: 'reg-1' })
+    loadPromotedFields.mockResolvedValue([{ apiName: ROW_LOCATION_FIELD }])
+    resolveLocationScope.mockResolvedValue({ mode: 'scoped', locationId: 'reg-1' })
     resolveRoleOwnerBypass.mockResolvedValue({ viewAll: true, modifyAll: true })
     await expect(
       assertOwnerAccessIfNeeded(
         'opportunity',
-        { me: me({ id: 'u1', regionId: 'reg-1' }) },
-        { owner_id: 'u2', region_id: 'reg-2' },
+        { me: me({ id: 'u1', locationId: 'reg-1' }) },
+        { owner_id: 'u2', location_id: 'reg-2' },
         'update',
       ),
     ).rejects.toThrow('Permission denied: update on opportunity')
     await expect(
       assertOwnerAccessIfNeeded(
         'opportunity',
-        { me: me({ id: 'u1', regionId: 'reg-1' }) },
-        { owner_id: 'u2', region_id: 'reg-1' },
+        { me: me({ id: 'u1', locationId: 'reg-1' }) },
+        { owner_id: 'u2', location_id: 'reg-1' },
         'update',
       ),
     ).resolves.toBeUndefined()
@@ -329,18 +329,18 @@ describe('region criteria', () => {
 
   it('ANDs region into applyOwnerFilterIfNeeded for View all roles', async () => {
     clearRowLevelSecurityCache()
-    loadPromotedFields.mockResolvedValue([{ apiName: ROW_REGION_FIELD }])
-    resolveRegionScope.mockResolvedValue({ mode: 'scoped', regionId: 'reg-1' })
+    loadPromotedFields.mockResolvedValue([{ apiName: ROW_LOCATION_FIELD }])
+    resolveLocationScope.mockResolvedValue({ mode: 'scoped', locationId: 'reg-1' })
     resolveRoleOwnerBypass.mockResolvedValue({ viewAll: true, modifyAll: false })
     const filter = { name: { _eq: 'Acme' } }
     await expect(
       applyOwnerFilterIfNeeded(
         'opportunity',
-        { me: me({ id: 'u1', regionId: 'reg-1' }) },
+        { me: me({ id: 'u1', locationId: 'reg-1' }) },
         filter,
       ),
     ).resolves.toEqual({
-      _and: [filter, { [ROW_REGION_FIELD]: { _eq: 'reg-1' } }],
+      _and: [filter, { [ROW_LOCATION_FIELD]: { _eq: 'reg-1' } }],
     })
   })
 })

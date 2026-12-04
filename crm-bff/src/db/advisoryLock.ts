@@ -33,6 +33,7 @@ export async function withAdvisoryLock<T>(
   try {
     if (mode === 'block') {
       // Session-scoped on this client only (SET LOCAL needs a transaction).
+      // audit-ignore: SQL-DYNAMIC timeoutMs is clamped to 100..60000 ms integer, never user SQL
       await client.query(`SET lock_timeout = '${timeoutMs}ms'`)
       try {
         try {

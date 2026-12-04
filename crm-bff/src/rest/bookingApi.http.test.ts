@@ -34,10 +34,10 @@ vi.mock('../booking/bookingLock.js', () => ({
 vi.mock('../booking/bookingMatch.js', () => ({
   idempotencyPayloadMatches: vi.fn(),
   isAppointmentOverlapConstraintError: vi.fn(() => false),
-  patientMatchRegionSql: vi.fn(),
+  patientMatchLocationSql: vi.fn(),
 }))
 
-vi.mock('../booking/bookingRegions.js', () => ({
+vi.mock('../booking/bookingLocations.js', () => ({
   locationAllowedForRegion: vi.fn(),
   resolveRegionContactsByIds: vi.fn(),
   resolveRegionContactsByLocationIds: vi.fn(),
@@ -48,8 +48,8 @@ vi.mock('../adapters/records/relations.js', () => ({
   fkIdFromValue: vi.fn((v: unknown) => String(v ?? '')),
 }))
 
-vi.mock('../auth/regionContext.js', () => ({
-  resolveRegionScope: vi.fn(async () => ({ mode: 'all' })),
+vi.mock('../auth/locationContext.js', () => ({
+  resolveLocationScope: vi.fn(async () => ({ mode: 'all' })),
 }))
 
 vi.mock('../db/pool.js', () => ({

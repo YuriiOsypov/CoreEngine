@@ -1,6 +1,6 @@
 import { featureFlags } from '@/core/graphql/featureFlags'
 import { clearCurrentUserCache } from '@/core/currentUser'
-import { clearCurrentRegion } from '@/core/regionContext'
+import { clearCurrentRegion } from '@/core/locationContext'
 import { clearEntityPermissionsCache } from '@/core/entityPermissions'
 import { clearRolePreviewOverride } from '@/core/rolePreview'
 

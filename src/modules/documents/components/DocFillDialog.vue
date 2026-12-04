@@ -33,11 +33,14 @@ const props = withDefaults(
     exportMode?: DocEngineExportMode
     /** When false, finish skips attaching an export file. */
     attachFile?: boolean
+    /** When set, enforce template Profile scope. */
+    profileIds?: string[]
   }>(),
   {
     docValueId: null,
     exportMode: 'pdf',
     attachFile: true,
+    profileIds: undefined,
   },
 )
 
@@ -54,6 +57,7 @@ const active = computed(() => props.visible && Boolean(props.templateId))
 const exportModeRef = computed(() => (props.exportMode === 'html' ? 'html' : 'pdf' as const))
 const attachFileRef = computed(() => props.attachFile !== false)
 const docValueIdRef = computed(() => props.docValueId ?? null)
+const profileIdsRef = computed(() => props.profileIds)
 
 const {
   editorRef,
@@ -79,6 +83,7 @@ const {
   docValueId: docValueIdRef,
   exportMode: exportModeRef,
   attachFile: attachFileRef,
+  profileIds: profileIdsRef,
   active,
 })
 

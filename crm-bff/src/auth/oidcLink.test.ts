@@ -43,8 +43,6 @@ describe('resolveUserFromOidcClaims', () => {
         is_active: true,
         role_backend_id: 'admin',
         is_admin: true,
-        password_hash: null,
-        must_change_password: false,
       },
     ])
     const result = await resolveUserFromOidcClaims(claims)
@@ -71,8 +69,6 @@ describe('resolveUserFromOidcClaims', () => {
           is_active: true,
           role_backend_id: 'member',
           is_admin: false,
-          password_hash: 'x',
-          must_change_password: false,
         },
       ])
       .mockResolvedValueOnce([{ oidc_subject: null }]) // existing link check
@@ -85,8 +81,6 @@ describe('resolveUserFromOidcClaims', () => {
           is_active: true,
           role_backend_id: 'member',
           is_admin: false,
-          password_hash: 'x',
-          must_change_password: false,
         },
       ])
 
@@ -110,8 +104,6 @@ describe('resolveUserFromOidcClaims', () => {
           is_active: true,
           role_backend_id: 'member',
           is_admin: false,
-          password_hash: 'x',
-          must_change_password: false,
         },
       ])
 
@@ -134,8 +126,6 @@ describe('resolveUserFromOidcClaims', () => {
           is_active: true,
           role_backend_id: 'admin',
           is_admin: true,
-          password_hash: 'x',
-          must_change_password: false,
         },
       ])
 
@@ -172,8 +162,6 @@ describe('resolveUserFromOidcClaims', () => {
           is_active: true,
           role_backend_id: 'member',
           is_admin: false,
-          password_hash: null,
-          must_change_password: false,
         },
       ])
 

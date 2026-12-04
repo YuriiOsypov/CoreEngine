@@ -13,11 +13,11 @@ export interface CurrentUser {
   /** Admin or role.can_author_reports — may author own-role reports. */
   canAuthorReports: boolean
   /** Home region on app_users (verified identity). */
-  regionId: string | null
+  locationId: string | null
   /** Explicit grant to skip region filter / pick a working region. */
-  accessAllRegions: boolean
+  accessAllLocations: boolean
   /** Effective stamp/filter region (home or working region). */
-  currentRegionId: string | null
+  currentLocationId: string | null
   /**
    * When View-as-role is active: sample user id used for Owner RLS / $CURRENT_USER.
    * Null when not previewing.
@@ -65,14 +65,14 @@ export async function currentUser(): Promise<CurrentUser> {
       roleName,
       isAdmin,
       canAuthorReports: Boolean(isAdmin || me.canAuthorReports),
-      regionId:
-        typeof me.regionId === 'string' && me.regionId.trim()
-          ? me.regionId.trim()
+      locationId:
+        typeof me.locationId === 'string' && me.locationId.trim()
+          ? me.locationId.trim()
           : null,
-      accessAllRegions: Boolean(me.accessAllRegions),
-      currentRegionId:
-        typeof me.currentRegionId === 'string' && me.currentRegionId.trim()
-          ? me.currentRegionId.trim()
+      accessAllLocations: Boolean(me.accessAllLocations),
+      currentLocationId:
+        typeof me.currentLocationId === 'string' && me.currentLocationId.trim()
+          ? me.currentLocationId.trim()
           : null,
       rolePreviewActorId: previewActor,
     }

@@ -3,22 +3,22 @@ import {
   idempotencyPayloadMatches,
   isAppointmentOverlapConstraintError,
   normalizePhoneDigits,
-  patientMatchRegionSql,
+  patientMatchLocationSql,
   patientNameMatchesBooking,
   phonesMatchNormalized,
 } from './bookingMatch.js'
 
 describe('bookingMatch', () => {
-  it('adds region_id filter only when a stamp region exists', () => {
-    expect(patientMatchRegionSql(null)).toEqual({ sql: '', params: [] })
-    expect(patientMatchRegionSql('')).toEqual({ sql: '', params: [] })
-    expect(patientMatchRegionSql('reg-a')).toEqual({
-      sql: ' AND region_id = $2',
-      params: ['reg-a'],
+  it('adds location_id filter only when a stamp location exists', () => {
+    expect(patientMatchLocationSql(null)).toEqual({ sql: '', params: [] })
+    expect(patientMatchLocationSql('')).toEqual({ sql: '', params: [] })
+    expect(patientMatchLocationSql('loc-a')).toEqual({
+      sql: ' AND location_id = $2',
+      params: ['loc-a'],
     })
-    expect(patientMatchRegionSql('reg-a', 5)).toEqual({
-      sql: ' AND region_id = $5',
-      params: ['reg-a'],
+    expect(patientMatchLocationSql('loc-a', 5)).toEqual({
+      sql: ' AND location_id = $5',
+      params: ['loc-a'],
     })
   })
 
@@ -30,7 +30,7 @@ describe('bookingMatch', () => {
       service_id: 's1',
       starts_at: start.toISOString(),
       ends_at: end.toISOString(),
-      location_id: 'loc-1',
+      region_id: 'reg-1',
     }
     expect(
       idempotencyPayloadMatches(row, {
@@ -38,7 +38,7 @@ describe('bookingMatch', () => {
         serviceId: 's1',
         startsAt: start,
         endsAt: end,
-        locationId: 'loc-1',
+        regionId: 'reg-1',
       }),
     ).toBe(true)
     expect(
@@ -47,7 +47,7 @@ describe('bookingMatch', () => {
         serviceId: 's1',
         startsAt: start,
         endsAt: end,
-        locationId: 'loc-1',
+        regionId: 'reg-1',
       }),
     ).toBe(false)
   })

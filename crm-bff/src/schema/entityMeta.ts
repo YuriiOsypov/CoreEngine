@@ -67,7 +67,7 @@ export interface EntityMetaInput {
    */
   rowLevelReadAlsoIfSameTeam?: boolean | null | undefined
   /**
-   * When true, AND region_id = me.regionId with owner rules.
+   * When true, AND region_id = me.locationId with owner rules.
    * Pass false/null to clear. Omit to leave unchanged.
    */
   rowLevelFilterByUserRegion?: boolean | null | undefined
@@ -76,7 +76,7 @@ export interface EntityMetaInput {
    * (no stamp/filter). Pass false/null to restore region scope.
    * Omit to leave unchanged.
    */
-  shareAcrossRegions?: boolean | null | undefined
+  shareAcrossLocations?: boolean | null | undefined
   /**
    * ArchiveEngine cold-archive config (backend_config.archive).
    * Pass null to clear / disable object. Omit to leave unchanged.
@@ -113,7 +113,7 @@ export interface EntityMetaRow {
    * Shared across regions — no system `region_id` stamp/filter.
    * Hardcoded document objects also behave as shared regardless of flag.
    */
-  shareAcrossRegions: boolean
+  shareAcrossLocations: boolean
   /** ArchiveEngine package config (disabled by default). */
   archive: EntityArchiveConfig
   backendConfig: Record<string, unknown>
@@ -156,15 +156,16 @@ export function readDefaultFieldSensitivity(
 }
 
 /** Setup / pack flag: omit system region_id (global / shared object). */
-export function parseShareAcrossRegions(raw: unknown): boolean {
+export function parseShareAcrossLocations(raw: unknown): boolean {
   return raw === true || raw === 'true' || raw === 1 || raw === '1'
 }
 
-export function readShareAcrossRegions(
+export function readShareAcrossLocations(
   config: Record<string, unknown>,
 ): boolean {
-  return parseShareAcrossRegions(
-    config.shareAcrossRegions ??
+  return parseShareAcrossLocations(
+    config.shareAcrossLocations ??
+      config.shareAcrossRegions ??
       config.share_across_regions ??
       config.sharedAcrossRegions,
   )
@@ -199,7 +200,7 @@ export async function loadEntityMeta(entityApiName: string): Promise<EntityMetaR
     rowLevelReadAlsoIfSameRole: readReadAlsoIfSameRole(backendConfig),
     rowLevelReadAlsoIfSameTeam: readReadAlsoIfSameTeam(backendConfig),
     rowLevelFilterByUserRegion: readFilterByUserRegion(backendConfig),
-    shareAcrossRegions: readShareAcrossRegions(backendConfig),
+    shareAcrossLocations: readShareAcrossLocations(backendConfig),
     archive: readArchiveConfig(backendConfig),
     backendConfig,
   }
@@ -281,11 +282,11 @@ export async function updateEntityMeta(
     )
   }
   const nextShareAcrossRegions =
-    input.shareAcrossRegions !== undefined
-      ? parseShareAcrossRegions(input.shareAcrossRegions)
+    input.shareAcrossLocations !== undefined
+      ? parseShareAcrossLocations(input.shareAcrossLocations)
       : undefined
   if (nextShareAcrossRegions !== undefined) {
-    configPatch.shareAcrossRegions = nextShareAcrossRegions
+    configPatch.shareAcrossLocations = nextShareAcrossRegions
   }
   if (input.archive !== undefined) {
     configPatch.archive =
@@ -301,7 +302,7 @@ export async function updateEntityMeta(
   /** Only sync registry/DDL when the flag actually flips (Setup always sends it). */
   const shareChanged =
     nextShareAcrossRegions !== undefined &&
-    nextShareAcrossRegions !== current.shareAcrossRegions
+    nextShareAcrossRegions !== current.shareAcrossLocations
 
   await query(
     `UPDATE public.entities
@@ -342,10 +343,10 @@ export async function updateEntityMeta(
 
   if (shareChanged && nextShareAcrossRegions !== undefined) {
     // Dynamic import avoids entityMeta ↔ entityRegistry cycle at module load.
-    const { syncEntityRegionFieldForShareFlag } = await import(
+    const { syncEntityLocationFieldForShareFlag } = await import(
       './entityRegistry.js'
     )
-    await syncEntityRegionFieldForShareFlag(
+    await syncEntityLocationFieldForShareFlag(
       entityApiName,
       nextShareAcrossRegions,
     )

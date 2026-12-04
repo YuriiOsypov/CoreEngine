@@ -2,18 +2,20 @@
  * Booking create helpers: region-scoped patient match + idempotency payload check.
  */
 
-export function patientMatchRegionSql(
-  regionId: string | null | undefined,
+export function patientMatchLocationSql(
+  locationId: string | null | undefined,
   paramIndex = 2,
 ): {
   sql: string
   params: string[]
 } {
-  const id = String(regionId || '').trim()
+  const id = String(locationId || '').trim()
   if (!id) return { sql: '', params: [] }
-  // crm_schema.region_id is text (system UUID field).
-  return { sql: ` AND region_id = $${paramIndex}`, params: [id] }
+  return { sql: ` AND location_id = $${paramIndex}`, params: [id] }
 }
+
+/** @deprecated Use patientMatchLocationSql (partition stamp). */
+export const patientMatchRegionSql = patientMatchLocationSql
 
 /** Digits only; strip a leading international `00` prefix (`0039…` → `39…`). */
 export function normalizePhoneDigits(phone: string): string {
@@ -95,7 +97,8 @@ export type IdempotencyAppointmentRow = {
   service_id?: unknown
   starts_at?: unknown
   ends_at?: unknown
-  location_id?: unknown
+  /** Catalog region FK on appointment. */
+  region_id?: unknown
 }
 
 export function idempotencyPayloadMatches(
@@ -105,7 +108,7 @@ export function idempotencyPayloadMatches(
     serviceId: string
     startsAt: Date
     endsAt: Date
-    locationId: string
+    regionId: string
   },
 ): boolean {
   const fk = (value: unknown): string => {
@@ -123,10 +126,10 @@ export function idempotencyPayloadMatches(
   if (fk(existing.service_id) !== expected.serviceId) return false
   if (!sameInstant(existing.starts_at, expected.startsAt)) return false
   if (!sameInstant(existing.ends_at, expected.endsAt)) return false
-  const existingLoc = fk(existing.location_id)
-  const wantLoc = String(expected.locationId || '').trim()
-  if (wantLoc || existingLoc) {
-    if (existingLoc !== wantLoc) return false
+  const existingRegion = fk(existing.region_id)
+  const wantRegion = String(expected.regionId || '').trim()
+  if (wantRegion || existingRegion) {
+    if (existingRegion !== wantRegion) return false
   }
   return true
 }

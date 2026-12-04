@@ -604,7 +604,7 @@ export interface SchedulerSettings {
     /**
      * Optional work-time availability guard. When enabled, new events may only
      * be created inside an intake window and never overlapping a block window,
-     * cross-checked against the availability (crm_schedule) collection.
+     * cross-checked against the availability (schedule) collection.
      */
     availability?: SchedulerAvailabilitySettings | null
     /**
@@ -624,7 +624,7 @@ export interface SchedulerSettings {
  */
 export interface SchedulerAvailabilitySettings {
   enabled?: boolean
-  /** Collection holding materialized availability slots (e.g. `crm_schedule`). */
+  /** Collection holding materialized availability slots (e.g. `schedule`). */
   collection: string
   /** M2O field on the slot collection pointing at the resource (e.g. `provider`). */
   resourceField: string
@@ -640,7 +640,7 @@ export interface SchedulerAvailabilitySettings {
   blockValue: string
 }
 
-// Work-time scheduler template (crm_schedule_template) types
+// Work-time scheduler template (schedule_template) types
 
 export type ScheduleRuleFrequency = 'weekly' | 'monthly'
 export type ScheduleWeekParity = 'all' | 'even' | 'odd'

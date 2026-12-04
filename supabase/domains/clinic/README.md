@@ -7,11 +7,13 @@ Minimum Clinic app configuration on top of the CoreEngine platform kernel.
 | Entity | Purpose |
 |--------|---------|
 | `patient` | Patients |
-| `practitioner` | Clinicians |
-| `visit` | Clinical visits |
+| `practitioner` | Clinicians (`profile_id` → documents-pack `profile`) |
+| `visit` | Clinical visits (`profile_id` → documents-pack `profile`) |
 | `appointment` | Scheduled appointments |
-| `crm_schedule_template` | Practitioner work-time templates (intake / block recurrence rule) |
-| `crm_schedule` | Generated work-time slots per practitioner |
+| `schedule_template` | Practitioner work-time templates (intake / block recurrence rule) |
+| `schedule` | Generated work-time slots per practitioner |
+
+`profile` (specialty catalog) ships with the always-on **documents** pack as a normal Platform object — not duplicated here.
 
 Scheduler layouts: **Appointments scheduler** (practitioner columns; booking limited to intake slots) and **Work schedule** (slots timeline). Generate slots from Setup → Schedule or the Schedule templates list.
 

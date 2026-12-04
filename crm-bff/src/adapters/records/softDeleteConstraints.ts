@@ -116,7 +116,7 @@ async function listChildIds(
     [fieldApiName]: { _eq: parentId },
   }
   if (options.archivedOnly) {
-    if (childEntity === 'crm_schedule_template') {
+    if (childEntity === 'schedule_template') {
       filter.status = { _eq: 'archived' }
     } else {
       filter.is_deleted = { _eq: true }

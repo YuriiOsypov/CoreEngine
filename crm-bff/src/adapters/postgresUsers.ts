@@ -363,8 +363,8 @@ export interface PostgresMeUser {
   roleName: string | null
   roleAdminAccess: boolean
   canAuthorReports: boolean
-  regionId: string | null
-  accessAllRegions: boolean
+  locationId: string | null
+  accessAllLocations: boolean
   mustChangePassword: boolean
 }
 
@@ -390,8 +390,8 @@ export async function postgresFetchMe(
     email: string | null
     role_id: string | null
     role_name: string | null
-    region_id: string | null
-    access_all_regions: boolean | null
+    location_id: string | null
+    access_all_locations: boolean | null
     is_admin: boolean | null
     can_author_reports: boolean | null
     must_change_password: boolean | null
@@ -402,8 +402,8 @@ export async function postgresFetchMe(
             u.email,
             COALESCE(NULLIF(r.backend_role_id, ''), r.id::text) AS role_id,
             r.name AS role_name,
-            u.region_id::text AS region_id,
-            COALESCE(u.access_all_regions, false) AS access_all_regions,
+            u.location_id::text AS location_id,
+            COALESCE(u.access_all_locations, false) AS access_all_locations,
             COALESCE(r.is_admin, false) AS is_admin,
             COALESCE(r.can_author_reports, false) AS can_author_reports,
             COALESCE(c.must_change_password, false) AS must_change_password
@@ -436,8 +436,8 @@ export async function postgresFetchMe(
     roleName: row.role_name?.trim() || null,
     roleAdminAccess: isAdmin,
     canAuthorReports: isAdmin || row.can_author_reports === true,
-    regionId: row.region_id?.trim() || null,
-    accessAllRegions: row.access_all_regions === true,
+    locationId: row.location_id?.trim() || null,
+    accessAllLocations: row.access_all_locations === true,
     mustChangePassword: row.must_change_password === true,
   }
 }

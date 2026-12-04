@@ -19,9 +19,9 @@ import {
   type AppUserAdminDto,
 } from '@/core/graphql/userAdminApi'
 import {
-  fetchAppRegionsAdmin,
-  type AppRegionAdminDto,
-} from '@/core/graphql/regionAdminApi'
+  fetchAppLocationsAdmin,
+  type AppLocationAdminDto,
+} from '@/core/graphql/locationAdminApi'
 import { readCurrentUserBridge } from '@/core/graphql/currentUserApi'
 import { formatUserLabel } from '@/modules/entities/utils/recordDisplay'
 import SetupPageHeader from './SetupPageHeader.vue'
@@ -34,7 +34,7 @@ const saving = ref(false)
 const isAdmin = ref(false)
 const users = ref<AppUserAdminDto[]>([])
 const roles = ref<AppRoleAdminDto[]>([])
-const regions = ref<AppRegionAdminDto[]>([])
+const regions = ref<AppLocationAdminDto[]>([])
 const searchQuery = ref('')
 const includeInactive = ref(true)
 const dialogVisible = ref(false)
@@ -50,8 +50,8 @@ const form = reactive({
   firstName: '',
   lastName: '',
   roleId: null as string | null,
-  regionId: null as string | null,
-  accessAllRegions: false,
+  locationId: null as string | null,
+  accessAllLocations: false,
   password: '',
   isActive: true,
 })
@@ -140,7 +140,7 @@ async function load(): Promise<void> {
         includeInactive: includeInactive.value,
       }),
       fetchAppRolesAdmin(),
-      fetchAppRegionsAdmin(),
+      fetchAppLocationsAdmin(),
     ])
     users.value = nextUsers
     roles.value = nextRoles
@@ -158,8 +158,8 @@ function openCreate(): void {
   form.firstName = ''
   form.lastName = ''
   form.roleId = roles.value[0]?.id ?? null
-  form.regionId = null
-  form.accessAllRegions = false
+  form.locationId = null
+  form.accessAllLocations = false
   form.password = ''
   form.isActive = true
   dialogVisible.value = true
@@ -171,8 +171,8 @@ function openEdit(user: AppUserAdminDto): void {
   form.firstName = user.firstName || ''
   form.lastName = user.lastName || ''
   form.roleId = user.roleId
-  form.accessAllRegions = Boolean(user.accessAllRegions)
-  form.regionId = form.accessAllRegions ? null : user.regionId || null
+  form.accessAllLocations = Boolean(user.accessAllLocations)
+  form.locationId = form.accessAllLocations ? null : user.locationId || null
   form.password = ''
   form.isActive = user.isActive
   dialogVisible.value = true
@@ -235,16 +235,16 @@ async function save(): Promise<void> {
   if (!form.email.trim()) return
   saving.value = true
   try {
-    const accessAllRegions = Boolean(form.accessAllRegions)
-    const regionId = accessAllRegions ? null : form.regionId?.trim() || null
+    const accessAllLocations = Boolean(form.accessAllLocations)
+    const locationId = accessAllLocations ? null : form.locationId?.trim() || null
     if (editingId.value) {
       await updateAppUser(editingId.value, {
         email: form.email.trim(),
         firstName: form.firstName.trim() || null,
         lastName: form.lastName.trim() || null,
         roleId: form.roleId,
-        regionId,
-        accessAllRegions,
+        locationId,
+        accessAllLocations,
         isActive: form.isActive,
       })
     } else {
@@ -258,8 +258,8 @@ async function save(): Promise<void> {
         firstName: form.firstName.trim() || null,
         lastName: form.lastName.trim() || null,
         roleId: form.roleId,
-        regionId,
-        accessAllRegions,
+        locationId,
+        accessAllLocations,
         password: form.password || null,
         isActive: form.isActive,
       })
@@ -418,17 +418,17 @@ onMounted(() => {
         </template>
       </Column>
       <Column
-        field="regionName"
-        :header="t('setup.users.columnRegion', 'Region')"
+        field="locationName"
+        :header="t('setup.users.columnLocation', 'Location')"
         sortable
         style="width: 12rem"
         header-style="width: 12rem"
       >
         <template #body="{ data }">
           {{
-            data.accessAllRegions
-              ? t('setup.users.allRegions', 'All regions')
-              : data.regionName || '—'
+data.accessAllLocations
+                      ? t('setup.users.allLocations', 'All locations')
+                      : data.locationName || '—'
           }}
         </template>
       </Column>
@@ -548,14 +548,14 @@ onMounted(() => {
         </div>
         <div class="flex align-items-center justify-content-between gap-2">
           <label class="inline-flex items-center gap-1">
-            {{ t('setup.users.accessAllRegions', 'Access all regions') }}
+            {{ t('setup.users.accessAllLocations', 'Access all locations') }}
             <button
               type="button"
               class="p-0 border-none bg-transparent text-muted-color cursor-help"
               v-tooltip.bottom="
                 t(
-                  'setup.users.accessAllRegionsHint',
-                  'Explicit grant to skip region stamp/filter. Not implied by admin. Audited when changed. Without this or a home region, region-scoped objects deny access.',
+                  'setup.users.accessAllLocationsHint',
+                  'Explicit grant to skip location stamp/filter. Not implied by admin. Audited when changed. Without this or a home location, location-scoped objects deny access.',
                 )
               "
               :aria-label="t('common.moreInfo', 'More information')"
@@ -564,27 +564,27 @@ onMounted(() => {
             </button>
           </label>
           <ToggleSwitch
-            v-model="form.accessAllRegions"
+            v-model="form.accessAllLocations"
             @update:model-value="
               (v: boolean) => {
-                if (v) form.regionId = null
+                if (v) form.locationId = null
               }
             "
           />
         </div>
         <div
-          v-if="!form.accessAllRegions"
+          v-if="!form.accessAllLocations"
           class="flex flex-col gap-1"
         >
           <label class="inline-flex items-center gap-1">
-            {{ t('setup.users.columnRegion', 'Region') }}
+            {{ t('setup.users.columnLocation', 'Location') }}
             <button
               type="button"
               class="p-0 border-none bg-transparent text-muted-color cursor-help"
               v-tooltip.bottom="
                 t(
-                  'setup.users.regionHint',
-                  'Home region from verified identity. Used to stamp and filter region_id. Required unless Access all regions is on.',
+                  'setup.users.locationHint',
+                  'Home location from verified identity. Used to stamp and filter location_id. Required unless Access all locations is on.',
                 )
               "
               :aria-label="t('common.moreInfo', 'More information')"
@@ -593,13 +593,13 @@ onMounted(() => {
             </button>
           </label>
           <Select
-            v-model="form.regionId"
+            v-model="form.locationId"
             :options="regionOptions"
             option-label="label"
             option-value="value"
             show-clear
             class="w-full"
-            :placeholder="t('setup.users.selectRegion', 'Select region')"
+            :placeholder="t('setup.users.selectLocation', 'Select location')"
           />
         </div>
         <div

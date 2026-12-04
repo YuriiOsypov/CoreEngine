@@ -70,7 +70,7 @@ export type CivilDateTime = {
 
 /**
  * Extract civil Y-M-D H:M:S from schedule values.
- * `crm_schedule` walls were historically written without TZ and stored as if UTC
+ * `schedule` walls were historically written without TZ and stored as if UTC
  * (`10:30` → `10:30Z`). Always take the clock-face digits (UTC getters / ISO
  * body), never the host-local reinterpretation.
  */
@@ -122,7 +122,7 @@ export function wallClockToUtc(parts: CivilDateTime, timeZone: string): Date {
 }
 
 /**
- * Parse a `crm_schedule` instant: timezone-less / UTC-stored walls are treated
+ * Parse a `schedule` instant: timezone-less / UTC-stored walls are treated
  * as clock face in Company Information timezone.
  */
 export function parseScheduleInstant(

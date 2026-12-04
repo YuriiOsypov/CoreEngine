@@ -6,12 +6,19 @@ Platform document-engine objects used by Setup → Document Templates and runtim
 
 | Entity | Purpose |
 |--------|---------|
-| `doc_template` | Template head (body, mapping, role scope) |
+| `profile` | Specialty/catalog profile (regionless; used by templates + clinic M2Os) |
+| `doc_template` | Template head (body, mapping, role scope, optional profile scope) |
 | `doc_template_snapshot` | Immutable template versions |
 | `doc_value` | Filled documents linked to a parent record |
 | `doc_value_set` | Reusable answer sets per template |
 
-These objects are hidden from Object Manager day-to-day pickers and excluded from the role permission matrix (admins / document APIs use them directly).
+Document objects (`doc_*`) are **internal** / hidden from Object Manager day-to-day pickers and excluded from the role permission matrix. **`profile` is a normal (non-internal) Platform catalog** — visible in Object Manager and the permission matrix.
+
+## Role & Profile scope
+
+- **Role** on `doc_template` — null = all roles; otherwise only that role may open the template at runtime.
+- **Profile** on `doc_template` — optional M2O to platform `profile` (null = all profiles).
+- **CrmDocEngine layout Filter** — under DocEngine settings, match `template.profile` to a host-record path (e.g. Visit `profile_id` or `practitioner_id.profile_id`). Runtime lists/fills combine Role AND Profile filters. No Filter pairs → role-only (unchanged).
 
 ## List reports & Tree mapping
 

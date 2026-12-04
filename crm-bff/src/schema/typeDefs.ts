@@ -232,15 +232,15 @@ export const typeDefs = /* GraphQL */ `
     """
     rowLevelReadAlsoIfSameTeam: Boolean!
     """
-    Legacy pack flag. Region stamp/filter uses verified app_users.region_id
-    or access_all_regions (independent of Owner RLS; fail closed).
+    Legacy pack flag. Region stamp/filter uses verified app_users.location_id
+    or access_all_locations (independent of Owner RLS; fail closed).
     """
     rowLevelFilterByUserRegion: Boolean!
     """
     When true, object is shared across regions: no system region_id
     (no stamp/filter). Document objects are always shared.
     """
-    shareAcrossRegions: Boolean!
+    shareAcrossLocations: Boolean!
     """
     ArchiveEngine cold-archive config (backend_config.archive).
     JSON: enabled, when[], hotRetentionDays, dateField, partyField,
@@ -288,14 +288,14 @@ export const typeDefs = /* GraphQL */ `
     """
     Legacy pack flag only — ignored at runtime. Region stamp/filter applies
     whenever the entity has the system region_id field (fail closed from
-    verified app_users.region_id / access_all_regions).
+    verified app_users.location_id / access_all_locations).
     """
     rowLevelFilterByUserRegion: Boolean
     """
     Pass true to share records across all regions (retire system region_id).
     Pass false to restore region stamp/filter. Independent of Owner RLS.
     """
-    shareAcrossRegions: Boolean
+    shareAcrossLocations: Boolean
     """
     ArchiveEngine config object, or null to reset to disabled defaults.
     """
@@ -546,13 +546,13 @@ export const typeDefs = /* GraphQL */ `
     appUsersAdmin(search: String, includeInactive: Boolean = true): [AppUserAdmin!]!
     """Admin list of app_teams with membership."""
     appTeamsAdmin: [AppTeamAdmin!]!
-    """Admin list of app_regions."""
-    appRegionsAdmin: [AppRegionAdmin!]!
+    """Admin list of app_locations."""
+    appLocationsAdmin: [AppLocationAdmin!]!
     """
     Regions the caller may pick for home-region / create stamp.
-    Scoped users get listAvailableRegionIdsForMe; admin / all-regions get every active region.
+    Scoped users get listAvailableLocationIdsForMe; admin / all-regions get every active region.
     """
-    availableRegions: [AppRegionAdmin!]!
+    availableLocations: [AppLocationAdmin!]!
     """Permission matrix rows for a role (app_roles.id or backend_role_id)."""
     rolePermissions(roleId: ID!): [RolePermission!]!
     """Entities available for the role permission matrix."""
@@ -804,10 +804,10 @@ export const typeDefs = /* GraphQL */ `
     lastName: String
     roleId: ID
     roleName: String
-    regionId: ID
-    regionName: String
+    locationId: ID
+    locationName: String
     """Explicit grant to skip region filter (not implied by admin)."""
-    accessAllRegions: Boolean!
+    accessAllLocations: Boolean!
     isActive: Boolean!
     hasPassword: Boolean!
   }
@@ -820,7 +820,7 @@ export const typeDefs = /* GraphQL */ `
     memberUserIds: [ID!]!
   }
 
-  type AppRegionAdmin {
+  type AppLocationAdmin {
     id: ID!
     name: String!
     isActive: Boolean!
@@ -829,8 +829,8 @@ export const typeDefs = /* GraphQL */ `
     address: JSON
     """public.files id of the region logo image."""
     logo: ID
-    """Catalog Location id (Region → Location)."""
-    location: ID
+    """Catalog region id (partition location → clinic region)."""
+    region: ID
     phone: String
     email: String
     note: String
@@ -905,8 +905,8 @@ export const typeDefs = /* GraphQL */ `
     firstName: String
     lastName: String
     roleId: ID
-    regionId: ID
-    accessAllRegions: Boolean
+    locationId: ID
+    accessAllLocations: Boolean
     password: String
     isActive: Boolean = true
   }
@@ -916,8 +916,8 @@ export const typeDefs = /* GraphQL */ `
     firstName: String
     lastName: String
     roleId: ID
-    regionId: ID
-    accessAllRegions: Boolean
+    locationId: ID
+    accessAllLocations: Boolean
     isActive: Boolean
   }
 
@@ -931,23 +931,23 @@ export const typeDefs = /* GraphQL */ `
     isActive: Boolean
   }
 
-  input CreateAppRegionInput {
+  input CreateAppLocationInput {
     name: String!
     isActive: Boolean = true
     address: JSON
     logo: ID
-    location: ID
+    region: ID
     phone: String
     email: String
     note: String
   }
 
-  input UpdateAppRegionInput {
+  input UpdateAppLocationInput {
     name: String
     isActive: Boolean
     address: JSON
     logo: ID
-    location: ID
+    region: ID
     phone: String
     email: String
     note: String
@@ -964,12 +964,12 @@ export const typeDefs = /* GraphQL */ `
     roleAdminAccess: Boolean!
     """True when the user is admin or their role has can_author_reports."""
     canAuthorReports: Boolean!
-    """Home region from app_users (verified identity)."""
-    regionId: ID
-    """Explicit grant to skip region filter (not implied by admin)."""
-    accessAllRegions: Boolean!
-    """Effective region for stamp/filter (= regionId when scoped)."""
-    currentRegionId: ID
+    """Home location from app_users (verified identity)."""
+    locationId: ID
+    """Explicit grant to skip location filter (not implied by admin)."""
+    accessAllLocations: Boolean!
+    """Effective location for stamp/filter (= locationId when scoped)."""
+    currentLocationId: ID
     mustChangePassword: Boolean!
     """
     When View-as-role is active: effective Owner-RLS / $CURRENT_USER actor
@@ -1043,20 +1043,20 @@ export const typeDefs = /* GraphQL */ `
     createAppUser(input: CreateAppUserInput!): AppUserAdmin!
     updateAppUser(id: ID!, input: UpdateAppUserInput!): AppUserAdmin!
     """
-    Update the signed-in user's home region (profile). Pass null for All regions
-    when the caller may hold access_all_regions (admin or existing grant).
-    Concrete regionId must be in availableRegions for the caller (or admin /
-    all-regions); picking a concrete region clears access_all_regions.
+    Update the signed-in user's home location (profile). Pass null for All locations
+    when the caller may hold access_all_locations (admin or existing grant).
+    Concrete locationId must be in availableLocations for the caller (or admin /
+    all-locations); picking a concrete location clears access_all_locations.
     """
-    updateMyRegion(regionId: ID): CurrentUser!
+    updateMyLocation(locationId: ID): CurrentUser!
     setAppUserPassword(id: ID!, password: String!): Boolean!
     createAppTeam(input: CreateAppTeamInput!): AppTeamAdmin!
     updateAppTeam(id: ID!, input: UpdateAppTeamInput!): AppTeamAdmin!
     deleteAppTeam(id: ID!): Boolean!
     replaceTeamMembers(teamId: ID!, userIds: [ID!]!): AppTeamAdmin!
-    createAppRegion(input: CreateAppRegionInput!): AppRegionAdmin!
-    updateAppRegion(id: ID!, input: UpdateAppRegionInput!): AppRegionAdmin!
-    deleteAppRegion(id: ID!): Boolean!
+    createAppLocation(input: CreateAppLocationInput!): AppLocationAdmin!
+    updateAppLocation(id: ID!, input: UpdateAppLocationInput!): AppLocationAdmin!
+    deleteAppLocation(id: ID!): Boolean!
     """
     Bulk leaver transfer: reassign all owner-secured rows from one user to another
     (admin). Cascade updates inheritOwnerFrom children when a parent owner changes.

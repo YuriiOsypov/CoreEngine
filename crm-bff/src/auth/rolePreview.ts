@@ -103,8 +103,8 @@ type PreviewActor = {
   firstName: string | null
   lastName: string | null
   email: string | null
-  regionId: string | null
-  accessAllRegions: boolean
+  locationId: string | null
+  accessAllLocations: boolean
 }
 
 /**
@@ -120,15 +120,15 @@ async function loadSampleUserForRole(
     first_name: string | null
     last_name: string | null
     email: string | null
-    region_id: string | null
-    access_all_regions: boolean | null
+    location_id: string | null
+    access_all_locations: boolean | null
   }>(
     `SELECT COALESCE(NULLIF(u.backend_user_id, ''), u.id::text) AS actor_id,
             u.first_name,
             u.last_name,
             u.email,
-            u.region_id::text AS region_id,
-            COALESCE(u.access_all_regions, false) AS access_all_regions
+            u.location_id::text AS location_id,
+            COALESCE(u.access_all_locations, false) AS access_all_locations
      FROM public.app_users u
      WHERE u.role_id::text = $1
        AND COALESCE(u.is_active, true) = true
@@ -154,8 +154,8 @@ async function loadSampleUserForRole(
     firstName: row.first_name?.trim() || null,
     lastName: row.last_name?.trim() || null,
     email: row.email?.trim() || null,
-    regionId: row.region_id?.trim() || null,
-    accessAllRegions: row.access_all_regions === true,
+    locationId: row.location_id?.trim() || null,
+    accessAllLocations: row.access_all_locations === true,
   }
 }
 
@@ -196,9 +196,9 @@ export async function applyRolePreview(
       canAuthorReports: false,
       roleId: null,
       roleName: null,
-      regionId: null,
-      accessAllRegions: false,
-      currentRegionId: null,
+      locationId: null,
+      accessAllLocations: false,
+      currentLocationId: null,
     })
   }
 
@@ -219,9 +219,9 @@ export async function applyRolePreview(
     firstName: sample?.firstName ?? me.firstName,
     lastName: sample?.lastName ?? me.lastName,
     email: sample?.email ?? me.email,
-    regionId: sample ? sample.regionId : null,
-    accessAllRegions: sample ? sample.accessAllRegions : false,
-    currentRegionId: null,
+    locationId: sample ? sample.locationId : null,
+    accessAllLocations: sample ? sample.accessAllLocations : false,
+    currentLocationId: null,
     adminAccess: false,
     roleAdminAccess: role.isAdmin,
     canAuthorReports: role.canAuthorReports,

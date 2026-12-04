@@ -17,7 +17,7 @@ import {
   applyUniqueIndexActions,
   planUniqueIndexActions,
 } from './uniqueGroups.js'
-import { readShareAcrossRegions } from './entityMeta.js'
+import { readShareAcrossLocations } from './entityMeta.js'
 
 export interface RegistryEntityCreateInput {
   apiName: string
@@ -85,14 +85,15 @@ interface SystemFieldSeed {
 }
 
 /** Schedule templates keep Status (published / draft / archived) for slot generation. */
-const SCHEDULE_TEMPLATE_API_NAME = 'crm_schedule_template'
+const SCHEDULE_TEMPLATE_API_NAME = 'schedule_template'
 
 /**
  * Full-profile objects that stay global: no system `region_id`.
  * Documents are shared setup data, not region-scoped business rows.
- * Other objects can opt in via `backend_config.shareAcrossRegions`.
+ * Other objects can opt in via `backend_config.shareAcrossLocations`.
  */
 const REGIONLESS_FULL_PROFILE_ENTITIES = new Set([
+  'profile',
   'doc_template',
   'doc_template_snapshot',
   'doc_value',
@@ -109,12 +110,12 @@ export function isRegionlessFullProfileEntity(apiName: string): boolean {
 }
 
 /** True when system `region_id` must not be seeded for this object. */
-export function shouldOmitRegionSystemField(
+export function shouldOmitLocationSystemField(
   apiName: string,
   backendConfig?: Record<string, unknown> | null,
 ): boolean {
   if (isRegionlessFullProfileEntity(apiName)) return true
-  return readShareAcrossRegions(backendConfig ?? {})
+  return readShareAcrossLocations(backendConfig ?? {})
 }
 
 const SYSTEM_FIELDS: SystemFieldSeed[] = [
@@ -177,8 +178,8 @@ const SYSTEM_FIELDS: SystemFieldSeed[] = [
     isIndexed: true,
   },
   {
-    apiName: 'region_id',
-    label: 'Region',
+    apiName: 'location_id',
+    label: 'Location',
     fieldType: 'UUID',
     interface: 'select-dropdown-m2o',
     readonly: true,
@@ -298,7 +299,7 @@ function systemFieldsFor(
         ]
       : SYSTEM_FIELDS
   if (options?.omitRegion) {
-    return fields.filter((field) => field.apiName !== 'region_id')
+    return fields.filter((field) => field.apiName !== 'location_id')
   }
   return fields
 }
@@ -336,7 +337,7 @@ const USER_LOOKUP_FIELDS = [
   'owner_id',
 ] as const
 
-const REGION_LOOKUP_FIELDS = ['region_id'] as const
+const LOCATION_LOOKUP_FIELDS = ['location_id'] as const
 
 /**
  * Ensure `user_created` / `user_updated` / `owner_id` have real M2O relation
@@ -406,19 +407,19 @@ async function ensureAuditUserLookupRelations(entityId: string): Promise<void> {
 }
 
 /**
- * Ensure `region_id` has a real M2O relation → `regions` (Display Template labels).
+ * Ensure `location_id` has a real M2O relation → `location` (Display Template labels).
  */
-async function ensureRegionLookupRelations(entityId: string): Promise<void> {
-  const regionsEntity = await query<{ id: string }>(
+async function ensureLocationLookupRelations(entityId: string): Promise<void> {
+  const locationsEntity = await query<{ id: string }>(
     `SELECT id::text AS id
      FROM public.entities
-     WHERE api_name = 'regions' AND deleted_at IS NULL
+     WHERE api_name = 'location' AND deleted_at IS NULL
      LIMIT 1`,
   )
-  const regionsId = regionsEntity[0]?.id
-  if (!regionsId) return
+  const locationsId = locationsEntity[0]?.id
+  if (!locationsId) return
 
-  for (const fieldApiName of REGION_LOOKUP_FIELDS) {
+  for (const fieldApiName of LOCATION_LOOKUP_FIELDS) {
     const fieldRows = await query<{ id: string }>(
       `SELECT id::text AS id
        FROM public.fields
@@ -449,7 +450,7 @@ async function ensureRegionLookupRelations(entityId: string): Promise<void> {
       ...(existing[0]?.meta && typeof existing[0].meta === 'object'
         ? (existing[0].meta as Record<string, unknown>)
         : {}),
-      one_collection: 'regions',
+      one_collection: 'location',
       on_delete: 'SET NULL',
     }
 
@@ -462,7 +463,7 @@ async function ensureRegionLookupRelations(entityId: string): Promise<void> {
              meta = $3::jsonb,
              updated_at = now()
          WHERE id = $1::uuid`,
-        [existing[0].id, regionsId, JSON.stringify(meta)],
+        [existing[0].id, locationsId, JSON.stringify(meta)],
       )
       continue
     }
@@ -473,7 +474,7 @@ async function ensureRegionLookupRelations(entityId: string): Promise<void> {
        ) VALUES (
          $1::uuid, $2::uuid, 'M2O', $3::uuid, NULL, $4::jsonb
        )`,
-      [entityId, fieldId, regionsId, JSON.stringify(meta)],
+      [entityId, fieldId, locationsId, JSON.stringify(meta)],
     )
   }
 
@@ -493,7 +494,7 @@ async function seedSystemFields(
     [entityId],
   )
   const backendConfig = asObject(configRows[0]?.backend_config)
-  const omitRegion = shouldOmitRegionSystemField(apiName, backendConfig)
+  const omitRegion = shouldOmitLocationSystemField(apiName, backendConfig)
   const fields = systemFieldsFor(apiName, profile, { omitRegion })
   const manualName = MANUAL_NAME_ENTITIES.has(apiName)
   for (const field of fields) {
@@ -595,27 +596,27 @@ async function seedSystemFields(
     if (omitRegion) {
       await query(
         `DELETE FROM public.fields
-         WHERE entity_id = $1::uuid AND api_name = 'region_id'`,
+         WHERE entity_id = $1::uuid AND api_name = 'location_id'`,
         [entityId],
       )
     } else {
-      await ensureRegionLookupRelations(entityId)
+      await ensureLocationLookupRelations(entityId)
     }
   }
 }
 
 /** Prefer seeded Default region; else first active region (fail closed). */
-export async function resolveDefaultRegionIdForBackfill(): Promise<string> {
+export async function resolveDefaultLocationIdForBackfill(): Promise<string> {
   const preferred = await query<{ id: string }>(
     `SELECT id::text AS id
-     FROM public.app_regions
+     FROM public.app_locations
      WHERE lower(name) = 'default' AND is_active = true
      LIMIT 1`,
   )
   if (preferred[0]?.id) return preferred[0].id
   const any = await query<{ id: string }>(
     `SELECT id::text AS id
-     FROM public.app_regions
+     FROM public.app_locations
      WHERE is_active = true
      ORDER BY name ASC
      LIMIT 1`,
@@ -632,7 +633,7 @@ export async function resolveDefaultRegionIdForBackfill(): Promise<string> {
  * Stamp NULL region_id rows to Default after Share between regions is turned off.
  * Without this, scoped users never see rows created while the object was shared.
  */
-export async function backfillNullRegionIdsForEntity(
+export async function backfillNullLocationIdsForEntity(
   entityApiName: string,
   backendConfig: unknown,
 ): Promise<number> {
@@ -640,7 +641,7 @@ export async function backfillNullRegionIdsForEntity(
     .trim()
     .toLowerCase()
   if (!apiName) return 0
-  const regionId = await resolveDefaultRegionIdForBackfill()
+  const locationId = await resolveDefaultLocationIdForBackfill()
   const storage = resolveCrmStorageConfig(backendConfig, apiName)
 
   if (storage.storage === 'typed') {
@@ -650,37 +651,37 @@ export async function backfillNullRegionIdsForEntity(
        FROM information_schema.columns
        WHERE table_schema = $1
          AND table_name = $2
-         AND column_name = 'region_id'
+         AND column_name = 'location_id'
        LIMIT 1`,
       [storage.schema, table],
     )
     if (!cols[0]) return 0
     const updated = await query<{ id: string }>(
       `UPDATE ${quoteIdent(storage.schema)}.${quoteIdent(table)}
-       SET region_id = $1
-       WHERE region_id IS NULL
+       SET location_id = $1
+       WHERE location_id IS NULL
        RETURNING record_id::text AS id`,
-      [regionId],
+      [locationId],
     )
     return updated.length
   }
 
   const updated = await query<{ id: string }>(
     `UPDATE public.business_records
-     SET region_id = $1,
+     SET location_id = $1,
          data = jsonb_set(
            COALESCE(data, '{}'::jsonb),
-           '{region_id}',
+           '{location_id}',
            to_jsonb($1::text),
            true
          )
      WHERE entity_api_name = $2
        AND (
-         region_id IS NULL
-         OR NULLIF(BTRIM(data->>'region_id'), '') IS NULL
+         location_id IS NULL
+         OR NULLIF(BTRIM(data->>'location_id'), '') IS NULL
        )
      RETURNING id::text AS id`,
-    [regionId, apiName],
+    [locationId, apiName],
   )
   return updated.length
 }
@@ -690,16 +691,16 @@ export async function backfillNullRegionIdsForEntity(
  * Does not DROP the physical column (data safety); unique indexes are rebuilt.
  * Turning share off re-seeds the field and backfills NULL region_id → Default.
  */
-export async function syncEntityRegionFieldForShareFlag(
+export async function syncEntityLocationFieldForShareFlag(
   entityApiName: string,
-  shareAcrossRegions: boolean,
+  shareAcrossLocations: boolean,
 ): Promise<void> {
   const apiName = String(entityApiName || '')
     .trim()
     .toLowerCase()
   if (!apiName) return
 
-  if (isRegionlessFullProfileEntity(apiName) && !shareAcrossRegions) {
+  if (isRegionlessFullProfileEntity(apiName) && !shareAcrossLocations) {
     throw new Error(
       `Object "${apiName}" is always shared across regions (no region_id)`,
     )
@@ -716,16 +717,16 @@ export async function syncEntityRegionFieldForShareFlag(
   if (!entity) throw new Error(`Entity not found: ${apiName}`)
 
   const omitRegion =
-    shareAcrossRegions || isRegionlessFullProfileEntity(apiName)
+    shareAcrossLocations || isRegionlessFullProfileEntity(apiName)
 
   if (omitRegion) {
     await query(
       `DELETE FROM public.fields
-       WHERE entity_id = $1::uuid AND api_name = 'region_id'`,
+       WHERE entity_id = $1::uuid AND api_name = 'location_id'`,
       [entity.id],
     )
   } else {
-    const regionField = SYSTEM_FIELDS.find((f) => f.apiName === 'region_id')
+    const regionField = SYSTEM_FIELDS.find((f) => f.apiName === 'location_id')
     if (regionField) {
       await query(
         `INSERT INTO public.fields (
@@ -751,7 +752,7 @@ export async function syncEntityRegionFieldForShareFlag(
         ],
       )
     }
-    await ensureRegionLookupRelations(entity.id)
+    await ensureLocationLookupRelations(entity.id)
     const ddl = await planEntityDdlSync(apiName, {
       includeFk: false,
       includeBackfill: false,
@@ -759,7 +760,7 @@ export async function syncEntityRegionFieldForShareFlag(
     if (ddl.length) await applyDdlActions(ddl)
     // Rows created while shared have NULL region_id — stamp Default so scoped
     // users can see them again (mirrors upgrade migrate 202611300006).
-    await backfillNullRegionIdsForEntity(apiName, entity.backend_config)
+    await backfillNullLocationIdsForEntity(apiName, entity.backend_config)
   }
 
   const unique = await planUniqueIndexActions(apiName)

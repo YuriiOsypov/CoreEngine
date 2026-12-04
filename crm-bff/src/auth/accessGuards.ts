@@ -6,7 +6,7 @@ import {
   applyRolePreview,
   type AuthContextWithPreview,
 } from './rolePreview.js'
-import { applyRegionContext } from './regionContext.js'
+import { applyLocationContext } from './locationContext.js'
 
 export type AuthContext = AuthContextWithPreview
 
@@ -61,7 +61,7 @@ export async function requireAuthenticatedUser(
   if (options?.applyRolePreview !== false) {
     next = await applyRolePreview(next, ctx.rolePreview)
   }
-  return applyRegionContext(next)
+  return applyLocationContext(next)
 }
 
 /** Setup / registry / admin ops — admin Bearer JWT required. */
@@ -81,7 +81,7 @@ export async function requireAdminAccess(
     throw new Error('Admin access required')
   }
   assertNoPendingPasswordChange(me, options)
-  return applyRegionContext(me)
+  return applyLocationContext(me)
 }
 
 /** Settings / recent views scoped to the caller (admins may act for any userId). */

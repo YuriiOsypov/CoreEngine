@@ -189,7 +189,7 @@ function ruleMatchesDay(rule: ScheduleRule, day: Date, anchor: Date): boolean {
 }
 
 /**
- * Expands published templates into dated `crm_schedule` rows via the BFF.
+ * Expands published templates into dated `schedule` rows via the BFF.
  * Idempotent: existing provider+type+start+end rows are skipped.
  */
 export async function generateScheduleSlots(

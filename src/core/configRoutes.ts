@@ -105,8 +105,12 @@ const configRoutes: RouteRecordRaw[] = [
       },
       {
         path: 'regions',
-        name: 'setup-regions',
-        component: () => import('@/modules/config/components/setup/SetupRegionsTab.vue'),
+        redirect: '/setup/locations',
+      },
+      {
+        path: 'locations',
+        name: 'setup-locations',
+        component: () => import('@/modules/config/components/setup/SetupLocationsTab.vue'),
       },
       {
         path: 'navigation',

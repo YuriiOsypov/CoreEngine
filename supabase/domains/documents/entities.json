@@ -1,13 +1,36 @@
 {
   "entities": [
     {
+      "apiName": "profile",
+      "label": "Profile",
+      "icon": "category",
+      "group": "Platform",
+      "displayTemplate": "{{name}}",
+      "retireFields": ["location_id"],
+      "backendConfig": {
+        "internal": false
+      },
+      "fields": [
+        {
+          "apiName": "active",
+          "label": "Active",
+          "type": "BOOLEAN",
+          "interface": "boolean",
+          "options": { "default": true }
+        }
+      ]
+    },
+    {
       "apiName": "doc_template",
       "label": "Document template",
       "icon": "description",
       "group": "Platform",
       "displayTemplate": "{{name}}",
       "hidden": true,
-      "retireFields": ["region_id"],
+      "retireFields": ["location_id"],
+      "backendConfig": {
+        "internal": true
+      },
       "fields": [
         {
           "apiName": "description",
@@ -46,6 +69,18 @@
           "relationMeta": {
             "on_delete": "SET NULL",
             "one_collection": "roles"
+          }
+        },
+        {
+          "apiName": "profile",
+          "label": "Profile",
+          "type": "UUID",
+          "interface": "select-dropdown-m2o",
+          "relationKind": "M2O",
+          "relatedEntity": "profile",
+          "relationMeta": {
+            "on_delete": "SET NULL",
+            "one_collection": "profile"
           }
         },
         {
@@ -92,7 +127,10 @@
       "group": "Platform",
       "displayTemplate": "{{name}}",
       "hidden": true,
-      "retireFields": ["region_id"],
+      "retireFields": ["location_id"],
+      "backendConfig": {
+        "internal": true
+      },
       "fields": [
         {
           "apiName": "template",
@@ -145,7 +183,10 @@
       "group": "Platform",
       "displayTemplate": "{{name}}",
       "hidden": true,
-      "retireFields": ["region_id"],
+      "retireFields": ["location_id"],
+      "backendConfig": {
+        "internal": true
+      },
       "fields": [
         {
           "apiName": "template",
@@ -242,7 +283,10 @@
       "group": "Platform",
       "displayTemplate": "{{name}}",
       "hidden": true,
-      "retireFields": ["region_id"],
+      "retireFields": ["location_id"],
+      "backendConfig": {
+        "internal": true
+      },
       "fields": [
         {
           "apiName": "description",

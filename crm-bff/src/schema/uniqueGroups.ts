@@ -135,27 +135,27 @@ export function uniqueIndexName(entityApiName: string, group: EntityUniqueGroup)
   return `uq_${sanitizeIndexPart(entityApiName)}_${sanitizeIndexPart(group.name)}`
 }
 
-/** Column list for a unique index, including a leading region_id when the entity is region-scoped. */
+/** Column list for a unique index, including a leading location_id when location-scoped. */
 export function uniqueIndexColumns(
   group: EntityUniqueGroup,
-  includeRegionId?: boolean,
+  includeLocationId?: boolean,
 ): string[] {
   const cols = group.fields.filter((field) => /^[a-zA-Z_][a-zA-Z0-9_]*$/.test(field))
-  if (includeRegionId && !cols.includes('region_id')) return ['region_id', ...cols]
+  if (includeLocationId && !cols.includes('location_id')) return ['location_id', ...cols]
   return cols
 }
 
 /**
  * Optional unique fields (e.g. booking_idempotency_key) must allow many NULLs.
- * With region-led `NULLS NOT DISTINCT`, bare `(region_id, key)` treats every
- * `(region, NULL)` as one key — UI rows without an idempotency key then block
+ * With location-led `NULLS NOT DISTINCT`, bare `(location_id, key)` treats every
+ * `(location, NULL)` as one key — UI rows without an idempotency key then block
  * index create / inserts. Partial `field IS NOT NULL` keeps uniqueness only when set.
  */
 export function uniqueValueNotNullPredicates(group: EntityUniqueGroup): string[] {
   return group.fields
     .filter(
       (field) =>
-        field !== 'region_id' && /^[a-zA-Z_][a-zA-Z0-9_]*$/.test(field),
+        field !== 'location_id' && /^[a-zA-Z_][a-zA-Z0-9_]*$/.test(field),
     )
     .map((field) => `${quoteIdent(field)} IS NOT NULL`)
 }
@@ -168,7 +168,7 @@ export function uniqueIndexMissingNullPredicates(
   if (!indexDef) return true
   const def = indexDef.toLowerCase()
   for (const field of group.fields) {
-    if (field === 'region_id') continue
+    if (field === 'location_id') continue
     if (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(field)) continue
     const bare = field.toLowerCase()
     if (
@@ -189,18 +189,23 @@ export function buildUniqueIndexSql(
   table: string = entityApiName,
   options?: {
     archive?: 'deleted' | 'status' | 'none'
-    /** When true, lead unique key with region_id (per-region uniqueness). */
+    /** When true, lead unique key with location_id (per-location uniqueness). */
+    includeLocationId?: boolean
+    /** @deprecated Use includeLocationId */
     includeRegionId?: boolean
   },
 ): string | null {
-  const withRegion = uniqueIndexColumns(group, options?.includeRegionId)
-  if (!withRegion.length) return null
+  const includeLocationId = Boolean(
+    options?.includeLocationId ?? options?.includeRegionId,
+  )
+  const withLocation = uniqueIndexColumns(group, includeLocationId)
+  if (!withLocation.length) return null
   const relation = crmQualifiedTable({ schema, table }, entityApiName)
   const idx = quoteIdent(uniqueIndexName(entityApiName, group))
-  const colSql = withRegion.map((c) => quoteIdent(c)).join(', ')
-  // NULLS NOT DISTINCT so (NULL region_id, value) still collides — otherwise
-  // leading region_id would weaken uniqueness for legacy/system null regions.
-  const nullsClause = options?.includeRegionId ? ' NULLS NOT DISTINCT' : ''
+  const colSql = withLocation.map((c) => quoteIdent(c)).join(', ')
+  // NULLS NOT DISTINCT so (NULL location_id, value) still collides — otherwise
+  // leading location_id would weaken uniqueness for legacy/system null locations.
+  const nullsClause = includeLocationId ? ' NULLS NOT DISTINCT' : ''
   const archive = options?.archive ?? 'deleted'
   const predicates: string[] = []
   if (archive === 'deleted') predicates.push('is_deleted IS NOT TRUE')
@@ -319,22 +324,22 @@ export async function planUniqueIndexActions(
     : archiveNames.has('status')
       ? 'status'
       : 'none'
-  const regionRows = await query<{ api_name: string }>(
+  const locationRows = await query<{ api_name: string }>(
     `SELECT f.api_name
      FROM public.fields f
      JOIN public.entities e ON e.id = f.entity_id
      WHERE e.api_name = $1
        AND e.deleted_at IS NULL
-       AND f.api_name = 'region_id'
+       AND f.api_name = 'location_id'
      LIMIT 1`,
     [entityApiName],
   )
-  const includeRegionId = Boolean(regionRows[0])
+  const includeLocationId = Boolean(locationRows[0])
   const desired = new Map<string, { group: EntityUniqueGroup; sql: string }>()
   for (const group of groups) {
     const sql = buildUniqueIndexSql(entityApiName, group, schema, table, {
       archive,
-      includeRegionId,
+      includeLocationId,
     })
     if (!sql) continue
     desired.set(uniqueIndexName(entityApiName, group), { group, sql })
@@ -356,7 +361,7 @@ export async function planUniqueIndexActions(
   }
 
   for (const [indexName, { group, sql }] of desired) {
-    const wanted = uniqueIndexColumns(group, includeRegionId).join(',')
+    const wanted = uniqueIndexColumns(group, includeLocationId).join(',')
     const current = existingColumns.get(indexName)
     const columnsMatch = Boolean(current && current.join(',') === wanted)
     const whereOk = !uniqueIndexMissingNullPredicates(

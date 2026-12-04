@@ -146,11 +146,13 @@ export async function listConfigAudits(options: {
   }
   const where = filters.length ? `WHERE ${filters.join(' AND ')}` : ''
 
+  // audit-ignore: SQL-DYNAMIC where is built from $n placeholders only (resourceType/resourceKey), never raw user SQL
   const countRows = await query<{ count: string }>(
     `SELECT count(*)::text AS count FROM public.config_audits ${where}`,
     params,
   )
   params.push(limit, offset)
+  // audit-ignore: SQL-DYNAMIC where is built from $n placeholders only (resourceType/resourceKey), never raw user SQL
   const rows = await query<{
     id: string
     action: string

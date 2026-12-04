@@ -1477,7 +1477,7 @@ async function loadParentDefaultFieldOptions(): Promise<void> {
     const seenValues = new Set<string>()
     const targetType = storageType.value
     const targetRelated = form.isLookup
-      ? String(form.relatedEntity || '').trim()
+      ? String(form.relatedEntity || '').trim().toLowerCase()
       : ''
 
     for (const relation of m2oParents) {
@@ -1492,7 +1492,7 @@ async function loadParentDefaultFieldOptions(): Promise<void> {
           .filter((item) => item.kind === 'M2O' && item.fieldApiName)
           .map((item) => [
             item.fieldApiName as string,
-            String(item.relatedEntityApiName || '').trim(),
+            String(item.relatedEntityApiName || '').trim().toLowerCase(),
           ]),
       )
       const relationFields = new Set([
@@ -1504,8 +1504,13 @@ async function loadParentDefaultFieldOptions(): Promise<void> {
 
       for (const field of fields) {
         if (!field.apiName || field.apiName === 'id') continue
+        const fieldRelated = String(field.relatedEntityApiName || '')
+          .trim()
+          .toLowerCase()
         const isParentM2O =
-          parentM2OByField.has(field.apiName) || field.relationKind === 'M2O'
+          parentM2OByField.has(field.apiName) ||
+          field.relationKind === 'M2O' ||
+          Boolean(fieldRelated)
         const isParentM2M =
           relationFields.has(field.apiName) &&
           !isParentM2O &&
@@ -1513,14 +1518,12 @@ async function loadParentDefaultFieldOptions(): Promise<void> {
         if (isParentM2M || field.relationKind === 'M2M') continue
 
         if (targetRelated) {
-          // Lookup target: allow parent M2O fields that point at the same object
-          // (e.g. Quote.account_id ← Opportunity.account_id).
-          if (isParentM2O) {
-            const parentTarget = parentM2OByField.get(field.apiName) || ''
-            if (!parentTarget || parentTarget !== targetRelated) continue
-          } else if (!isCompatibleParentDefaultType(field.type, targetType)) {
-            continue
-          }
+          // Lookup: only parent M2O fields that point at the same Related Object
+          // (e.g. Visit.profile ← Practitioner.profile_id). Never scalar siblings.
+          if (!isParentM2O) continue
+          const parentTarget =
+            parentM2OByField.get(field.apiName) || fieldRelated
+          if (!parentTarget || parentTarget !== targetRelated) continue
         } else {
           if (isParentM2O || relationFields.has(field.apiName)) continue
           if (field.relationKind === 'M2O') continue
@@ -1551,7 +1554,13 @@ async function loadParentDefaultFieldOptions(): Promise<void> {
       }
     }
     if (selected && !options.some((option) => option.value === selected)) {
-      options.unshift({ label: selected, value: selected })
+      // Stale path after Related Object change — clear instead of keeping invalid option.
+      if (targetRelated) {
+        form.defaultFromParent = ''
+        selected = ''
+      } else {
+        options.unshift({ label: selected, value: selected })
+      }
     }
 
     parentDefaultFieldOptions.value = options.sort((a, b) =>

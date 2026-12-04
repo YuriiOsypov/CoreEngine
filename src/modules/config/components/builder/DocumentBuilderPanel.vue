@@ -19,6 +19,7 @@ import {
   roleIdToSelectValue,
   selectValueToRoleId,
 } from '@/core/settingRoleUtils'
+import { bridgeReadItems } from '@/core/graphql/itemsBridge'
 import { useTranslation } from '@/core/translation'
 import { formatLocalizedDateTime } from '@/core/dateFormatting'
 import type { AppRoleOption, DocTemplateRecord, DocTemplateSnapshotRecord } from '@/interfaces'
@@ -30,6 +31,10 @@ import {
   loadDocTemplateById,
   saveDocTemplate,
 } from '@/modules/documents/services/docTemplateService'
+import {
+  parseDocTemplateProfileId,
+} from '@/modules/documents/services/docTemplateRole'
+import { collectionExistsInRegistry } from '@/modules/entities/services/collectionSchema'
 import {
   listDocTemplateSnapshots,
   loadDocTemplateSnapshotById,
@@ -95,6 +100,7 @@ const editorRef = ref<InstanceType<typeof DocEditorHost> | null>(null)
 const templateName = ref('')
 const templateDescription = ref('')
 const templateRoleId = ref<string | null>(null)
+const templateProfileId = ref<string | null>(null)
 const templateActive = ref(true)
 const attachFile = ref(true)
 const outputFormat = ref<DocEngineExportMode>('pdf')
@@ -106,6 +112,31 @@ const roleSelectOptions = computed(() =>
     t('layoutRole.defaultRole', 'Default (all roles)'),
   ),
 )
+const profileEntityAvailable = ref(false)
+const profileOptions = ref<Array<{ label: string; value: string }>>([])
+const DEFAULT_PROFILE_SELECT_VALUE = '__default_profile__'
+const profileSelectOptions = computed(() => [
+  {
+    label: t('documents.defaultProfile', 'Default (all profiles)'),
+    value: DEFAULT_PROFILE_SELECT_VALUE,
+  },
+  ...profileOptions.value,
+])
+
+function profileIdToSelectValue(profileId: string | null | undefined): string {
+  return profileId ?? DEFAULT_PROFILE_SELECT_VALUE
+}
+
+function selectValueToProfileId(value: unknown): string | null {
+  if (
+    value === null ||
+    value === undefined ||
+    value === DEFAULT_PROFILE_SELECT_VALUE
+  ) {
+    return null
+  }
+  return String(value)
+}
 const metaCollapsed = ref(false)
 const layoutLoading = ref(false)
 const layoutSaving = ref(false)
@@ -289,6 +320,7 @@ async function loadTemplate(): Promise<void> {
       templateName.value = t('documents.newTemplate', 'New template')
       templateDescription.value = ''
       templateRoleId.value = null
+      templateProfileId.value = null
       templateActive.value = true
       attachFile.value = true
       outputFormat.value = 'pdf'
@@ -315,6 +347,7 @@ async function loadTemplate(): Promise<void> {
     templateName.value = record.name
     templateDescription.value = record.description ?? ''
     templateRoleId.value = parseSettingRoleId(record.role)
+    templateProfileId.value = parseDocTemplateProfileId(record.profile)
     templateActive.value = record.is_active !== false
     attachFile.value = record.attach_file !== false
     outputFormat.value = normalizeDocTemplateOutputFormat(record.output_format)
@@ -445,6 +478,7 @@ async function saveLayout(): Promise<void> {
         body: exportedTemplate,
         field_mapping: fieldMapping,
         roleId: templateRoleId.value,
+        profileId: templateProfileId.value,
         isActive: templateActive.value,
         attachFile: attachFile.value,
         outputFormat: outputFormat.value,
@@ -818,8 +852,35 @@ watch(
   { immediate: true },
 )
 
+async function loadProfileOptions(): Promise<void> {
+  try {
+    profileEntityAvailable.value = await collectionExistsInRegistry('profile')
+  } catch {
+    profileEntityAvailable.value = false
+  }
+  if (!profileEntityAvailable.value) {
+    profileOptions.value = []
+    return
+  }
+  try {
+    const items = await bridgeReadItems('profile', {
+      limit: -1,
+      fields: ['id', 'name'],
+      filter: { active: { _neq: false } },
+      sort: ['name'],
+    })
+    profileOptions.value = items.map((row) => ({
+      value: String(row.id),
+      label: String(row.name ?? row.id ?? ''),
+    }))
+  } catch {
+    profileOptions.value = []
+  }
+}
+
 onMounted(async () => {
   roleOptions.value = await loadAppRoles()
+  await loadProfileOptions()
 })
 
 defineExpose({
@@ -894,7 +955,10 @@ defineExpose({
       </div>
 
       <template v-if="!metaCollapsed">
-        <div class="document-builder__identity">
+        <div
+          class="document-builder__identity"
+          :class="{ 'document-builder__identity--with-profile': profileEntityAvailable }"
+        >
           <div class="document-builder__field">
             <label class="document-builder__label" for="doc-template-name">
               {{ t('documents.templateName', 'Template name') }}
@@ -942,6 +1006,21 @@ defineExpose({
               option-value="value"
               fluid
               @update:model-value="templateRoleId = selectValueToRoleId($event)"
+            />
+          </div>
+          <div v-if="profileEntityAvailable" class="document-builder__field">
+            <label class="document-builder__label" for="doc-template-profile">
+              {{ t('documents.profile', 'Profile') }}
+            </label>
+            <Select
+              id="doc-template-profile"
+              :model-value="profileIdToSelectValue(templateProfileId)"
+              :options="profileSelectOptions"
+              option-label="label"
+              option-value="value"
+              filter
+              fluid
+              @update:model-value="templateProfileId = selectValueToProfileId($event)"
             />
           </div>
         </div>
@@ -1234,6 +1313,10 @@ defineExpose({
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 1rem;
+}
+
+.document-builder__identity--with-profile {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
 }
 
 .document-builder__field {

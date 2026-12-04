@@ -5,7 +5,7 @@ import { bffBaseUrl } from '@/core/graphql/filesProxy'
 export interface ArchiveHistoryListItem {
   entity: string
   recordId: string
-  regionId: string
+  locationId: string
   clientId: string | null
   orderDate: string | null
   ownerId: string | null
@@ -17,7 +17,7 @@ export interface ArchiveHistoryListItem {
 export interface ArchiveHistoryDetail {
   entity: string
   recordId: string
-  regionId: string
+  locationId: string
   version: number
   payload: Record<string, unknown>
 }

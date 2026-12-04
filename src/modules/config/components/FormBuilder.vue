@@ -56,6 +56,7 @@ import { isDateComponent } from '@/core/dateFormatting'
 import {
   buildLivePalette,
   buildRelatedObjectPalette,
+  collectionExistsInRegistry,
   getCachedCollectionFields,
   getCachedRelations,
   listUserCollections,
@@ -74,6 +75,7 @@ import { getCustomBlock, listCustomBlocks } from '@/core/customBlocks/registry'
 import {
   DEFAULT_DOC_ENGINE_SETTINGS,
   normalizeDocEngineSettings,
+  type DocEngineFilterPair,
 } from '@/interfaces/documents'
 import { relatedCollectionForCollectionField } from '@/core/relationHelpers'
 import { isFieldM2O } from '@/modules/entities/utils/relatedTransferSchema'
@@ -2453,15 +2455,26 @@ const relatedFieldSettingsSummary = computed(() => {
 
   if (isDocEngineField(field)) {
     const settings = normalizeDocEngineSettings(field.docEngine)
+    const filterCount = settings.filters.length
+    const filterSuffix =
+      filterCount > 0
+        ? t('formBuilder.docEngineSummaryFilters', ' · {count} filter(s)', {
+            count: filterCount,
+          })
+        : ''
     if (!settings.templateId) {
-      return t('formBuilder.docEngineSummary', 'All templates')
+      return (
+        t('formBuilder.docEngineSummary', 'All templates') + filterSuffix
+      )
     }
     const label =
       docTemplateOptions.value.find((opt) => opt.value === settings.templateId)?.label
       ?? settings.templateId
-    return t('formBuilder.docEngineSummaryTemplate', 'Template: {id}', {
-      id: label,
-    })
+    return (
+      t('formBuilder.docEngineSummaryTemplate', 'Template: {id}', {
+        id: label,
+      }) + filterSuffix
+    )
   }
 
   return ''
@@ -2489,11 +2502,123 @@ const docEngineTemplateSelectOptions = computed(() => [
   ...docTemplateOptions.value,
 ])
 
+const docEngineProfileFilterAvailable = ref(false)
+const docEngineFilterTemplateFieldOptions = computed(() => {
+  if (!docEngineProfileFilterAvailable.value) return []
+  return [
+    {
+      label: t('documents.profile', 'Profile'),
+      value: 'profile',
+    },
+  ]
+})
+const docEngineFilterRecordFieldOptions = ref<
+  Array<{ label: string; value: string }>
+>([])
+
+function isProfileCollection(apiName: string | null | undefined): boolean {
+  return String(apiName || '')
+    .trim()
+    .toLowerCase() === 'profile'
+}
+
+async function loadDocEngineFilterRecordFieldOptions(): Promise<void> {
+  const collection = collectionName.value
+  if (!collection) {
+    docEngineFilterRecordFieldOptions.value = []
+    return
+  }
+  try {
+    const [fields, allRelations] = await Promise.all([
+      getCachedCollectionFields(collection),
+      getCachedRelations(),
+    ])
+    const relations = allRelations as RelationDefinition[]
+    const hostFields = fields as FieldDefinition[]
+    const relationByField = new Map<string, string>()
+    for (const field of hostFields) {
+      const name = field.field
+      if (!name) continue
+      const related = relatedCollectionForCollectionField(
+        relations,
+        collection,
+        name,
+      )
+      if (related) relationByField.set(name, related)
+    }
+
+    const options: Array<{ label: string; value: string }> = []
+
+    // Direct host M2O → profile (e.g. visit.profile_id)
+    for (const field of hostFields) {
+      const name = field.field
+      if (!name || name === 'id') continue
+      const related = relationByField.get(name)
+      if (!isProfileCollection(related)) continue
+      options.push({
+        label: `${fieldOptionLabel(field)} (${name})`,
+        value: name,
+      })
+    }
+
+    // One-hop → profile (e.g. practitioner_id.profile_id)
+    const nestedTargets = [...relationByField.entries()].filter(
+      ([, relatedCollection]) => !isProfileCollection(relatedCollection),
+    )
+    await Promise.all(
+      nestedTargets.map(async ([fkField, relatedCollection]) => {
+        try {
+          const relatedFields = (await getCachedCollectionFields(
+            relatedCollection,
+          )) as FieldDefinition[]
+          const parentField = hostFields.find((f) => f.field === fkField)
+          const parentLabel = parentField
+            ? fieldOptionLabel(parentField)
+            : fkField
+          for (const related of relatedFields) {
+            const leaf = related.field
+            if (!leaf || leaf === 'id') continue
+            const leafRelated = relatedCollectionForCollectionField(
+              relations,
+              relatedCollection,
+              leaf,
+            )
+            if (!isProfileCollection(leafRelated)) continue
+            options.push({
+              label: `${parentLabel} / ${fieldOptionLabel(related)} (${fkField}.${leaf})`,
+              value: `${fkField}.${leaf}`,
+            })
+          }
+        } catch {
+          // ignore missing related collection
+        }
+      }),
+    )
+
+    docEngineFilterRecordFieldOptions.value = options
+  } catch {
+    docEngineFilterRecordFieldOptions.value = []
+  }
+}
+
 watch(
   [collectionName, selectedFieldId, () => selectedField.value?.component],
   () => {
     if (selectedField.value && isDocEngineField(selectedField.value)) {
       void loadDocTemplateOptionsForBuilder()
+      void (async () => {
+        try {
+          docEngineProfileFilterAvailable.value =
+            await collectionExistsInRegistry('profile')
+        } catch {
+          docEngineProfileFilterAvailable.value = false
+        }
+        if (docEngineProfileFilterAvailable.value) {
+          await loadDocEngineFilterRecordFieldOptions()
+        } else {
+          docEngineFilterRecordFieldOptions.value = []
+        }
+      })()
     }
   },
 )
@@ -2519,6 +2644,36 @@ function updateDocEngineSettings(
       ...selectedDocEngineSettings.value,
       ...patch,
     },
+  })
+}
+
+function addDocEngineFilterPair(): void {
+  const templateField =
+    docEngineFilterTemplateFieldOptions.value[0]?.value ?? 'profile'
+  const recordField = docEngineFilterRecordFieldOptions.value[0]?.value ?? ''
+  updateDocEngineSettings({
+    filters: [
+      ...selectedDocEngineSettings.value.filters,
+      { templateField, recordField },
+    ],
+  })
+}
+
+function updateDocEngineFilterPair(
+  index: number,
+  patch: Partial<DocEngineFilterPair>,
+): void {
+  const next = selectedDocEngineSettings.value.filters.map((pair, i) =>
+    i === index ? { ...pair, ...patch } : pair,
+  )
+  updateDocEngineSettings({ filters: next })
+}
+
+function removeDocEngineFilterPair(index: number): void {
+  updateDocEngineSettings({
+    filters: selectedDocEngineSettings.value.filters.filter(
+      (_, i) => i !== index,
+    ),
   })
 }
 
@@ -3900,30 +4055,105 @@ function hintTooltip(value: string) {
           <h3 class="text-[0.9rem] m-0">
             {{ t('formBuilder.docEngineSettings', 'DocEngine settings') }}
           </h3>
-          <label class="grid gap-[0.35rem] text-[0.8rem] font-semibold text-ink">
+          <label class="inline-flex items-center gap-1 text-[0.8rem] font-semibold text-ink">
             {{ t('formBuilder.docEngineTemplate', 'Template') }}
-            <Select
-              overlay-class="property-select-overlay"
-              :model-value="selectedDocEngineSettings.templateId ?? ''"
-              :options="docEngineTemplateSelectOptions"
-              option-label="label"
-              option-value="value"
-              filter
-              fluid
-              :placeholder="t('formBuilder.docEngineAllTemplates', 'All templates')"
-              @update:model-value="
-                updateDocEngineSettings({
-                  templateId: String($event ?? '').trim() || null,
-                })
-              "
+            <button
+              type="button"
+              class="property-hint"
+              v-tooltip.bottom="hintTooltip(t('formBuilder.docEngineTemplateHint', 'All templates lets the user pick at runtime. Export format comes from the template.'))"
+              :aria-label="t('formBuilder.docEngineTemplateHint', 'All templates lets the user pick at runtime. Export format comes from the template.')"
             />
           </label>
-          <button
-            type="button"
-            class="property-hint"
-            v-tooltip.bottom="hintTooltip(t('formBuilder.docEngineTemplateHint', 'All templates lets the user pick at runtime. Export format comes from the template.'))"
-            :aria-label="t('formBuilder.docEngineTemplateHint', 'All templates lets the user pick at runtime. Export format comes from the template.')"
+          <Select
+            overlay-class="property-select-overlay"
+            :model-value="selectedDocEngineSettings.templateId ?? ''"
+            :options="docEngineTemplateSelectOptions"
+            option-label="label"
+            option-value="value"
+            filter
+            fluid
+            :placeholder="t('formBuilder.docEngineAllTemplates', 'All templates')"
+            @update:model-value="
+              updateDocEngineSettings({
+                templateId: String($event ?? '').trim() || null,
+              })
+            "
           />
+          <div
+            v-if="docEngineProfileFilterAvailable"
+            class="grid gap-2"
+          >
+            <div class="flex items-center justify-between gap-2">
+              <label class="inline-flex items-center gap-1 text-[0.8rem] font-semibold text-ink m-0">
+                {{ t('formBuilder.docEngineFilter', 'Filter') }}
+                <button
+                  type="button"
+                  class="property-hint"
+                  v-tooltip.bottom="hintTooltip(t('formBuilder.docEngineFilterHint', 'Match template Profile to a field on this record (e.g. profile_id or practitioner_id.profile_id). Empty template Profile stays visible to all.'))"
+                  :aria-label="t('formBuilder.docEngineFilterHint', 'Match template Profile to a field on this record (e.g. profile_id or practitioner_id.profile_id). Empty template Profile stays visible to all.')"
+                />
+              </label>
+              <Button
+                type="button"
+                size="small"
+                text
+                icon="pi pi-plus"
+                :label="t('formBuilder.docEngineFilterAdd', 'Add filter')"
+                :disabled="!docEngineFilterTemplateFieldOptions.length"
+                @click="addDocEngineFilterPair"
+              />
+            </div>
+            <div
+              v-for="(pair, index) in selectedDocEngineSettings.filters"
+              :key="`doc-engine-filter-${index}`"
+              class="grid gap-2 rounded border border-line p-2"
+            >
+              <Select
+                overlay-class="property-select-overlay"
+                :model-value="pair.templateField"
+                :options="docEngineFilterTemplateFieldOptions"
+                option-label="label"
+                option-value="value"
+                fluid
+                :placeholder="t('formBuilder.docEngineFilterTemplateField', 'Template field')"
+                @update:model-value="
+                  updateDocEngineFilterPair(index, {
+                    templateField: String($event ?? '').trim() || 'profile',
+                  })
+                "
+              />
+              <Select
+                overlay-class="property-select-overlay"
+                :model-value="pair.recordField"
+                :options="docEngineFilterRecordFieldOptions"
+                option-label="label"
+                option-value="value"
+                filter
+                fluid
+                :placeholder="t('formBuilder.docEngineFilterRecordField', 'Record field')"
+                @update:model-value="
+                  updateDocEngineFilterPair(index, {
+                    recordField: String($event ?? '').trim(),
+                  })
+                "
+              />
+              <Button
+                type="button"
+                size="small"
+                text
+                severity="danger"
+                icon="pi pi-trash"
+                :label="t('common.remove', 'Remove')"
+                @click="removeDocEngineFilterPair(index)"
+              />
+            </div>
+            <p
+              v-if="!selectedDocEngineSettings.filters.length"
+              class="m-0 text-[0.8rem] text-muted-color"
+            >
+              {{ t('formBuilder.docEngineFilterEmpty', 'No filters — templates are only scoped by Role.') }}
+            </p>
+          </div>
           <p class="m-0 text-[0.85rem] text-muted-color">
             {{ relatedFieldSettingsSummary }}
           </p>

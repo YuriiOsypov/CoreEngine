@@ -323,7 +323,7 @@ async function loadAvailabilityTypeOptions(
 function defaultAvailabilitySettings(): SchedulerAvailabilitySettings {
   return {
     enabled: true,
-    collection: 'crm_schedule',
+    collection: 'schedule',
     resourceField: 'provider',
     startField: 'date_start',
     endField: 'date_end',

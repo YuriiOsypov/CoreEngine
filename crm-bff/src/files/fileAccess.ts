@@ -9,7 +9,7 @@ import { resolveRecordsStore } from '../adapters/records/registry.js'
 import { assertMeEntityPermission } from '../services/rolePermissions.js'
 import {
   ROW_OWNER_FIELD,
-  ROW_REGION_FIELD,
+  ROW_LOCATION_FIELD,
   assertOwnerAccessIfNeeded,
 } from '../services/rowLevelSecurity.js'
 
@@ -178,7 +178,7 @@ async function assertParentRecordWritable(
     record = await store.findOne(collection, id, [
       'id',
       ROW_OWNER_FIELD,
-      ROW_REGION_FIELD,
+      ROW_LOCATION_FIELD,
     ])
   } catch {
     record = null

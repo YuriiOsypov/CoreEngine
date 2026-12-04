@@ -91,6 +91,7 @@ export const DOC_TEMPLATE_FIELDS = [
   'body',
   'field_mapping',
   'role',
+  'profile',
   'is_active',
   'output_format',
   'hide_empty',
@@ -133,6 +134,8 @@ export interface DocTemplateRecord {
   body: Record<string, unknown>
   field_mapping?: Record<string, unknown> | null
   role?: string | { id?: string | number; name?: string | null } | null
+  /** Optional clinic profile scope (null = all profiles). */
+  profile?: string | { id?: string | number; name?: string | null } | null
   is_active?: boolean | null
   output_format?: DocEngineExportMode | string | null
   hide_empty?: boolean | null
@@ -182,6 +185,10 @@ export interface DocTemplateListItem extends SetupLayoutListItem {
 
   collection?: string | null
 
+  profileId?: string | null
+
+  profileName?: string | null
+
 }
 
 
@@ -194,6 +201,8 @@ export interface DocTemplateSaveInput {
   field_mapping?: Record<string, unknown> | null
   sort?: number | null
   roleId?: string | null
+  /** Optional clinic profile id (null = all profiles). */
+  profileId?: string | null
   isActive?: boolean
   /** When true, finish attaches an export file to the parent record. */
   attachFile?: boolean
@@ -389,13 +398,40 @@ export function normalizeDocTemplateOutputFormat(
 
 
 
+/** Match a doc_template field to a host-record field path at runtime. */
+export interface DocEngineFilterPair {
+  /** Field on doc_template (e.g. `profile`). */
+  templateField: string
+  /** Field path on the host record (e.g. `profile_id` or `practitioner_id.profile_id`). */
+  recordField: string
+}
+
 export interface DocEngineSettings {
   /** Optional template id — New skips multi-template picker when set. Null = all templates. */
   templateId?: string | null
+  /** Optional runtime filters (e.g. template.profile ↔ visit.profile_id). */
+  filters?: DocEngineFilterPair[]
 }
 
 export const DEFAULT_DOC_ENGINE_SETTINGS: Required<DocEngineSettings> = {
   templateId: null,
+  filters: [],
+}
+
+export function normalizeDocEngineFilterPairs(
+  filters?: DocEngineFilterPair[] | null,
+): DocEngineFilterPair[] {
+  if (!Array.isArray(filters)) return []
+  const out: DocEngineFilterPair[] = []
+  for (const pair of filters) {
+    const templateField =
+      typeof pair?.templateField === 'string' ? pair.templateField.trim() : ''
+    const recordField =
+      typeof pair?.recordField === 'string' ? pair.recordField.trim() : ''
+    if (!templateField || !recordField) continue
+    out.push({ templateField, recordField })
+  }
+  return out
 }
 
 export function normalizeDocEngineSettings(
@@ -407,6 +443,7 @@ export function normalizeDocEngineSettings(
       : null
   return {
     templateId,
+    filters: normalizeDocEngineFilterPairs(settings?.filters),
   }
 }
 

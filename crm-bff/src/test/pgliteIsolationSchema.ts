@@ -5,7 +5,8 @@
  * - 202611110001_must_change_password / 202611110002_access_token_revocation
  * - 202611190002_app_roles_can_author_reports
  * - 202611300001_app_teams_and_regions
- * - 202611300004_region_fail_closed (access_all_regions)
+ * - 202611300004_region_fail_closed (access_all_locations)
+ * - 202612040002_partition_region_to_location (app_locations / location_id)
  *
  * Omits indexes/comments/triggers that peer/fetchMe SQL does not need.
  */
@@ -22,7 +23,7 @@ export async function applyIsolationSchema(db: PGlite): Promise<void> {
       updated_at timestamptz NOT NULL DEFAULT now()
     );
 
-    CREATE TABLE IF NOT EXISTS public.app_regions (
+    CREATE TABLE IF NOT EXISTS public.app_locations (
       id uuid PRIMARY KEY,
       name text NOT NULL,
       is_active boolean NOT NULL DEFAULT true,
@@ -38,8 +39,8 @@ export async function applyIsolationSchema(db: PGlite): Promise<void> {
       role_id uuid REFERENCES public.app_roles (id) ON DELETE SET NULL,
       backend_user_id text,
       is_active boolean NOT NULL DEFAULT true,
-      region_id uuid REFERENCES public.app_regions (id) ON DELETE SET NULL,
-      access_all_regions boolean NOT NULL DEFAULT false,
+      location_id uuid REFERENCES public.app_locations (id) ON DELETE SET NULL,
+      access_all_locations boolean NOT NULL DEFAULT false,
       updated_at timestamptz NOT NULL DEFAULT now()
     );
 
@@ -80,7 +81,7 @@ export async function truncateIsolationTables(db: PGlite): Promise<void> {
       public.app_revoked_access_tokens,
       public.app_user_credentials,
       public.app_users,
-      public.app_regions,
+      public.app_locations,
       public.app_roles
     CASCADE;
   `)

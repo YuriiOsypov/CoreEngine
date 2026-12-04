@@ -35,7 +35,7 @@ import {
   idempotencyPayloadMatches,
   isAppointmentOverlapConstraintError,
   normalizePhoneDigits,
-  patientMatchRegionSql,
+  patientMatchLocationSql,
   patientNameMatchesBooking,
   phonesMatchNormalized,
   splitBookingPatientName,
@@ -46,9 +46,9 @@ import {
   resolveRegionContactsByIds,
   resolveRegionContactsByLocationIds,
   resolveRegionIdForLocation,
-} from '../booking/bookingRegions.js'
+} from '../booking/bookingLocations.js'
 import { fkIdFromValue } from '../adapters/records/relations.js'
-import { resolveRegionScope } from '../auth/regionContext.js'
+import { resolveLocationScope } from '../auth/locationContext.js'
 import { query } from '../db/pool.js'
 
 function authHeader(request: FastifyRequest): string | null {
@@ -68,9 +68,25 @@ function asObject(value: unknown): Record<string, unknown> {
   return value as Record<string, unknown>
 }
 
+/** System auto-numbers (0001, 0096) are not patient-facing labels. */
+function isLikelyAutoNumberLabel(value: string): boolean {
+  return /^\d{2,}$/.test(value.trim())
+}
+
 function recordName(row: Record<string, unknown>): string {
-  const name = row.name ?? row.title ?? row.label
-  if (typeof name === 'string' && name.trim()) return name.trim()
+  // Prefer human fields first — service.name is often an auto-number.
+  for (const key of ['description', 'title', 'label', 'name'] as const) {
+    const raw = row[key]
+    if (typeof raw !== 'string') continue
+    const text = raw.trim()
+    if (!text) continue
+    if (key === 'name' && isLikelyAutoNumberLabel(text)) continue
+    return text
+  }
+  const fallbackName = row.name
+  if (typeof fallbackName === 'string' && fallbackName.trim()) {
+    return fallbackName.trim()
+  }
   return String(row.id ?? '')
 }
 
@@ -107,7 +123,9 @@ function catalogLabel(
   row: Record<string, unknown>,
   template: string | null,
 ): string {
-  return applyDisplayTemplate(template, row) || recordName(row)
+  const fromTemplate = applyDisplayTemplate(template, row)
+  if (fromTemplate && !isLikelyAutoNumberLabel(fromTemplate)) return fromTemplate
+  return recordName(row)
 }
 
 /**
@@ -185,9 +203,9 @@ function overlaps(
  */
 async function findPatientIdByEmailCi(
   email: string,
-  regionId: string | null,
+  locationId: string | null,
 ): Promise<string | null> {
-  const region = patientMatchRegionSql(regionId)
+  const region = patientMatchLocationSql(locationId)
   const rows = await query<{ id: string }>(
     `SELECT record_id::text AS id
      FROM crm_schema.patient
@@ -207,12 +225,12 @@ async function findPatientIdByEmailCi(
 async function findPatientIdByPhoneAndName(
   phone: string,
   fullName: string,
-  regionId: string | null,
+  locationId: string | null,
 ): Promise<string | null> {
   const phoneNorm = normalizePhoneDigits(phone)
   if (!phoneNorm) return null
   const { first_name, last_name } = splitBookingPatientName(fullName)
-  const region = patientMatchRegionSql(regionId, 5)
+  const region = patientMatchLocationSql(locationId, 5)
   const rows = await query<{
     id: string
     phone: string | null
@@ -278,7 +296,7 @@ async function intakeCoversSlot(options: {
     options.startsAt.getTime() - SCHEDULE_WALL_QUERY_PAD_MS,
   )
   const padEnd = new Date(options.endsAt.getTime() + SCHEDULE_WALL_QUERY_PAD_MS)
-  const slots = await findManyRecords('crm_schedule', {
+  const slots = await findManyRecords('schedule', {
     filter: {
       _and: [
         { provider: { _eq: options.practitionerId } },
@@ -336,6 +354,7 @@ async function hydratePatientNameFields(options: {
     patch.last_name = last_name
   }
   if (Object.keys(patch).length === 0) return
+  // audit-ignore: FS-UNREDACTED-WRITE response is appointmentId/patientId only; patient update result is discarded
   await updateRecord('patient', options.patientId, patch, ['id'], {
     access: { me: options.me },
   })
@@ -378,73 +397,70 @@ export async function registerBookingRestApi(app: FastifyInstance): Promise<void
     return { timeZone: await resolveOrgTimeZone() }
   })
 
-  app.get('/api/v1/booking/locations', async (request, reply) => {
+  /** Catalog regions (geographic). Partition locations are stamped separately. */
+  app.get('/api/v1/booking/regions', async (request, reply) => {
     const me = await requireBookingMe(request, reply)
     if (!me) return
-    const scope = await resolveRegionScope(me)
+    const scope = await resolveLocationScope(me)
     if (scope.mode === 'deny') {
-      return reply.status(403).send({ error: 'Region scope denied' })
+      return reply.status(403).send({ error: 'Location scope denied' })
     }
-    const q = request.query as { regionId?: string; preferredRegionId?: string }
-    const filterRegionId = q.regionId?.trim() || undefined
-    // Prefer practitioner / explicit region Contact when several regions share a Location.
-    const queryPreferredRegionId = q.preferredRegionId?.trim() || undefined
-    // Catalog Location is assigned FROM Region (app_regions.location), not the reverse.
+    const q = request.query as {
+      preferredLocationId?: string
+    }
+    const queryPreferredLocationId = q.preferredLocationId?.trim() || undefined
     const linked = await query<{
-      location_id: string
-      region_ids: string[] | null
+      catalog_region_id: string
+      location_ids: string[] | null
     }>(
-      `SELECT r.location::text AS location_id,
-              array_agg(r.id::text ORDER BY r.name) AS region_ids
-       FROM public.app_regions r
-       WHERE r.location IS NOT NULL
-         AND r.is_active = true
-         AND ($1::uuid IS NULL OR r.id = $1::uuid)
-       GROUP BY r.location`,
+      `SELECT l.region::text AS catalog_region_id,
+              array_agg(l.id::text ORDER BY l.name) AS location_ids
+       FROM public.app_locations l
+       WHERE l.region IS NOT NULL
+         AND l.is_active = true
+         AND ($1::uuid IS NULL OR l.id = $1::uuid)
+       GROUP BY l.region`,
       [
         scope.mode === 'scoped'
-          ? scope.regionId
-          : filterRegionId || null,
+          ? scope.locationId
+          : null,
       ],
     )
     if (!linked.length) return { items: [] }
 
-    const locationIds = linked.map((row) => row.location_id)
-    const regionIdsByLocation = new Map(
-      linked.map((row) => [row.location_id, row.region_ids ?? []]),
+    const catalogRegionIds = linked.map((row) => row.catalog_region_id)
+    const locationIdsByCatalogRegion = new Map(
+      linked.map((row) => [row.catalog_region_id, row.location_ids ?? []]),
     )
-    // Prefer scoped → practitioner/query preferred → filter region for Contact.
-    const preferredRegionId =
+    const preferredLocationId =
       scope.mode === 'scoped'
-        ? scope.regionId
-        : queryPreferredRegionId || filterRegionId || null
-    const [result, contactsByLocation] = await Promise.all([
-      findManyRecords('location', {
+        ? scope.locationId
+        : queryPreferredLocationId || null
+    const [result, contactsByCatalogRegion] = await Promise.all([
+      findManyRecords('region', {
         filter: {
-          _and: [{ active: { _eq: true } }, { id: { _in: locationIds } }],
+          _and: [{ active: { _eq: true } }, { id: { _in: catalogRegionIds } }],
         },
         fields: ['id', 'name', 'active'],
         limit: 500,
         access: { me },
       }),
-      resolveRegionContactsByLocationIds(locationIds, preferredRegionId),
+      resolveRegionContactsByLocationIds(catalogRegionIds, preferredLocationId),
     ])
     return {
       items: result.nodes.map((n) => {
         const id = String(n.id)
-        const regionIds = regionIdsByLocation.get(id) ?? []
-        const contact = contactsByLocation.get(id)
+        const locationIds = locationIdsByCatalogRegion.get(id) ?? []
+        const contact = contactsByCatalogRegion.get(id)
         return {
           id,
           name: recordName(n),
-          region_ids: regionIds,
-          // Prefer the region that supplied Contact; else first linked id.
-          region_id: contact?.regionId ?? regionIds[0] ?? null,
-          // Region Contact (phone / email / address) for ScheduleEngine confirm + email.
+          location_ids: locationIds,
+          location_id: contact?.locationId ?? locationIds[0] ?? null,
           phone: contact?.phone ?? null,
           email: contact?.email ?? null,
           address: contact?.address ?? null,
-          region_name: contact?.regionName ?? null,
+          location_name: contact?.locationName ?? null,
         }
       }),
     }
@@ -473,18 +489,17 @@ export async function registerBookingRestApi(app: FastifyInstance): Promise<void
   app.get('/api/v1/booking/services', async (request, reply) => {
     const me = await requireBookingMe(request, reply)
     if (!me) return
-    const q = request.query as { profileId?: string; locationId?: string }
+    const q = request.query as { profileId?: string; regionId?: string }
     const clauses: Record<string, unknown>[] = [
       { _or: [{ active: { _eq: true } }, { active: { _null: true } }] },
     ]
     if (q.profileId) clauses.push({ profile_id: { _eq: q.profileId } })
-    // Location on Service is optional: null = offered at every catalog Location.
-    // Strict _eq alone hid First/Second visit (Profile set, Location empty).
-    if (q.locationId) {
+    // Region on Service is optional: null = offered in every catalog Region.
+    if (q.regionId) {
       clauses.push({
         _or: [
-          { location_id: { _eq: q.locationId } },
-          { location_id: { _null: true } },
+          { region_id: { _eq: q.regionId } },
+          { region_id: { _null: true } },
         ],
       })
     }
@@ -496,7 +511,7 @@ export async function registerBookingRestApi(app: FastifyInstance): Promise<void
           'name',
           'description',
           'profile_id',
-          'location_id',
+          'region_id',
           'duration_minutes',
           'hold_minutes',
           'active',
@@ -511,7 +526,7 @@ export async function registerBookingRestApi(app: FastifyInstance): Promise<void
         id: String(n.id),
         name: catalogLabel(n, template),
         profile_id: n.profile_id ?? null,
-        location_id: n.location_id ?? null,
+        region_id: n.region_id ?? null,
         duration_minutes: Number(n.duration_minutes ?? 30),
         hold_minutes:
           n.hold_minutes == null ? null : Number(n.hold_minutes),
@@ -525,7 +540,6 @@ export async function registerBookingRestApi(app: FastifyInstance): Promise<void
     const q = request.query as {
       serviceId?: string
       profileId?: string
-      locationId?: string
     }
 
     let practitionerIds: string[] | null = null
@@ -551,27 +565,30 @@ export async function registerBookingRestApi(app: FastifyInstance): Promise<void
     const [result, template] = await Promise.all([
       findManyRecords('practitioner', {
         filter: Object.keys(filter).length ? filter : null,
-        fields: ['id', 'name', 'profile_id', 'specialty', 'region_id'],
+        fields: ['id', 'name', 'profile_id', 'specialty', 'location_id'],
         limit: 500,
         access: { me },
       }),
       entityDisplayTemplate('practitioner'),
     ])
-    const regionIds = result.nodes
-      .map((n) => fkIdFromValue(n.region_id))
+    const partitionLocationIds = result.nodes
+      .map((n) => fkIdFromValue(n.location_id))
       .filter((id): id is string => Boolean(id))
-    const contactsByRegion = await resolveRegionContactsByIds(regionIds)
+    const contactsByPartitionLocation =
+      await resolveRegionContactsByIds(partitionLocationIds)
     return {
       items: result.nodes.map((n) => {
-        const regionId = fkIdFromValue(n.region_id)
-        const contact = regionId ? contactsByRegion.get(regionId) : undefined
+        const partitionLocationId = fkIdFromValue(n.location_id)
+        const contact = partitionLocationId
+          ? contactsByPartitionLocation.get(partitionLocationId)
+          : undefined
         return {
           id: String(n.id),
           name: catalogLabel(n, template),
           profile_id: n.profile_id ?? null,
-          region_id: regionId ?? null,
-          region_name: contact?.regionName ?? null,
-          // Region Contact for ScheduleEngine confirm / email (practitioner home region).
+          location_id: partitionLocationId ?? null,
+          location_name: contact?.locationName ?? null,
+          // Partition location contact for ScheduleEngine confirm / email.
           phone: contact?.phone ?? null,
           email: contact?.email ?? null,
           address: contact?.address ?? null,
@@ -632,7 +649,7 @@ export async function registerBookingRestApi(app: FastifyInstance): Promise<void
     const scheduleRangeEnd = new Date(
       rangeEnd.getTime() + SCHEDULE_WALL_QUERY_PAD_MS,
     )
-    const slots = await findManyRecords('crm_schedule', {
+    const slots = await findManyRecords('schedule', {
       filter: {
         _and: [
           { provider: { _in: practitionerIds } },
@@ -707,8 +724,8 @@ export async function registerBookingRestApi(app: FastifyInstance): Promise<void
     const body = asObject(request.body)
     const practitionerId = String(body.practitionerId || '').trim()
     const serviceId = String(body.serviceId || '').trim()
-    const locationId =
-      body.locationId == null ? '' : String(body.locationId).trim()
+    const regionId =
+      body.regionId == null ? '' : String(body.regionId).trim()
     const startsAt = new Date(String(body.startsAt || ''))
     const endsAt = new Date(String(body.endsAt || ''))
     const idempotencyKey = String(body.idempotencyKey || '').trim()
@@ -777,38 +794,40 @@ export async function registerBookingRestApi(app: FastifyInstance): Promise<void
         .send({ error: 'Time is outside an open intake window' })
     }
 
-    const scope = await resolveRegionScope(me)
-    let regionStamp: Record<string, string> = {}
-    let matchRegionId: string | null = null
+    const scope = await resolveLocationScope(me)
+    let partitionStamp: Record<string, string> = {}
+    let matchLocationId: string | null = null
+    const catalogRegionId = regionId
     if (scope.mode === 'all') {
-      if (!locationId) {
+      if (!catalogRegionId) {
         return reply
           .status(400)
-          .send({ error: 'locationId required for all-regions booking user' })
+          .send({ error: 'regionId required for all-locations booking user' })
       }
-      const regionId = await resolveRegionIdForLocation(locationId)
-      if (!regionId) {
+      const partitionLocationId =
+        await resolveRegionIdForLocation(catalogRegionId)
+      if (!partitionLocationId) {
         return reply.status(400).send({
-          error: 'No active region is linked to this location',
+          error: 'No active partition location is linked to this catalog region',
         })
       }
-      regionStamp = { region_id: regionId }
-      matchRegionId = regionId
-    } else if (scope.mode === 'scoped' && scope.regionId) {
-      matchRegionId = scope.regionId
-      if (locationId) {
+      partitionStamp = { location_id: partitionLocationId }
+      matchLocationId = partitionLocationId
+    } else if (scope.mode === 'scoped' && scope.locationId) {
+      matchLocationId = scope.locationId
+      if (catalogRegionId) {
         const allowed = await locationAllowedForRegion(
-          locationId,
-          scope.regionId,
+          catalogRegionId,
+          scope.locationId,
         )
         if (!allowed) {
           return reply.status(400).send({
-            error: 'locationId is outside your region',
+            error: 'regionId is outside your location',
           })
         }
       }
     } else if (scope.mode === 'deny') {
-      return reply.status(403).send({ error: 'Region scope denied' })
+      return reply.status(403).send({ error: 'Location scope denied' })
     }
 
     // Idempotent replay (unique index also covers concurrent same-key creates)
@@ -824,7 +843,7 @@ export async function registerBookingRestApi(app: FastifyInstance): Promise<void
         'service_id',
         'starts_at',
         'ends_at',
-        'location_id',
+        'region_id',
       ],
       limit: 1,
       access: { me },
@@ -837,7 +856,7 @@ export async function registerBookingRestApi(app: FastifyInstance): Promise<void
           serviceId,
           startsAt,
           endsAt,
-          locationId,
+          regionId,
         })
       ) {
         return reply.status(409).send({
@@ -857,13 +876,13 @@ export async function registerBookingRestApi(app: FastifyInstance): Promise<void
     // not leave a brand-new patient behind when contact already matched.
     let patientId: string | null = await findPatientIdByEmailCi(
       email,
-      matchRegionId,
+      matchLocationId,
     )
     if (!patientId) {
       patientId = await findPatientIdByPhoneAndName(
         phone,
         name,
-        matchRegionId,
+        matchLocationId,
       )
     }
     let createdNewPatient = false
@@ -906,9 +925,10 @@ export async function registerBookingRestApi(app: FastifyInstance): Promise<void
 
       if (!patientId) {
         const { first_name, last_name } = splitBookingPatientName(name)
+        // audit-ignore: FS-UNREDACTED-WRITE only createdPatient.id is kept; HTTP body is appointmentId/patientId
         const createdPatient = await createRecord(
           'patient',
-          { name, first_name, last_name, phone, email, ...regionStamp },
+          { name, first_name, last_name, phone, email, ...partitionStamp },
           ['id'],
           { access: { me } },
         )
@@ -917,6 +937,7 @@ export async function registerBookingRestApi(app: FastifyInstance): Promise<void
       }
 
       try {
+        // audit-ignore: FS-UNREDACTED-WRITE HTTP returns only appointmentId/patientId/appointmentName scalars
         const created = await createRecord(
           'appointment',
           {
@@ -928,8 +949,8 @@ export async function registerBookingRestApi(app: FastifyInstance): Promise<void
             service_id: serviceId,
             status: 'confirmed',
             booking_idempotency_key: idempotencyKey,
-            ...(locationId ? { location_id: locationId } : {}),
-            ...regionStamp,
+            ...(regionId ? { region_id: regionId } : {}),
+            ...partitionStamp,
           },
           ['id', 'patient_id', 'name'],
           { access: { me } },
@@ -944,6 +965,7 @@ export async function registerBookingRestApi(app: FastifyInstance): Promise<void
         if (isAppointmentOverlapConstraintError(error)) {
           if (createdNewPatient && patientId) {
             try {
+              // audit-ignore: FS-UNREDACTED-WRITE overlap cleanup discards soft-delete result; reply is 409 only
               await softDeleteRecord('patient', patientId, new Set(), {
                 access: { me },
               })
@@ -975,7 +997,7 @@ export async function registerBookingRestApi(app: FastifyInstance): Promise<void
               'service_id',
               'starts_at',
               'ends_at',
-              'location_id',
+              'region_id',
             ],
             limit: 1,
             access: { me },
@@ -988,7 +1010,7 @@ export async function registerBookingRestApi(app: FastifyInstance): Promise<void
                 serviceId,
                 startsAt,
                 endsAt,
-                locationId,
+                regionId,
               })
             ) {
               return reply.status(409).send({

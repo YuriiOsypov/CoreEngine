@@ -169,7 +169,7 @@
                   { "id": "fld_pr_name", "span": 6, "field": "name", "label": "Name", "component": "InputText" },
                   { "id": "fld_pr_is_active", "span": 6, "field": "is_active", "label": "Active", "component": "ToggleSwitch" },
                   { "id": "fld_pr_specialty", "span": 6, "field": "specialty", "label": "Specialty", "component": "InputText" },
-                  { "id": "fld_pr_region", "span": 6, "field": "region_id", "label": "Region", "component": "AutoComplete", "relatedCollection": "regions" }
+                  { "id": "fld_pr_region", "span": 6, "field": "location_id", "label": "Location", "component": "AutoComplete", "relatedCollection": "location" }
                 ]
               },
               {
@@ -206,7 +206,7 @@
         "fields": [
           { "id": "fld_pr_c_specialty", "field": "specialty", "label": "Specialty", "component": "InputText" },
           { "id": "fld_pr_c_phone", "field": "phone", "label": "Phone", "component": "InputText" },
-          { "id": "fld_pr_c_region", "field": "region_id", "label": "Region", "component": "AutoComplete", "relatedCollection": "regions" }
+          { "id": "fld_pr_c_region", "field": "location_id", "label": "Location", "component": "AutoComplete", "relatedCollection": "location" }
         ],
         "relatedCounts": [],
         "sections": [
@@ -223,7 +223,7 @@
                 "fields": [
                   { "id": "fld_pr_c_specialty", "span": 6, "field": "specialty", "label": "Specialty", "component": "InputText" },
                   { "id": "fld_pr_c_phone", "span": 6, "field": "phone", "label": "Phone", "component": "InputText" },
-                  { "id": "fld_pr_c_region", "span": 6, "field": "region_id", "label": "Region", "component": "AutoComplete", "relatedCollection": "regions" }
+                  { "id": "fld_pr_c_region", "span": 6, "field": "location_id", "label": "Location", "component": "AutoComplete", "relatedCollection": "location" }
                 ]
               }
             ]
@@ -304,7 +304,7 @@
           { "field": "name", "header": "Name", "enabled": true, "component": "InputText" },
           { "field": "specialty", "header": "Specialty", "enabled": true, "component": "InputText" },
           { "field": "phone", "header": "Phone", "enabled": true, "component": "InputText" },
-          { "field": "region_id", "header": "Region", "enabled": true, "component": "AutoComplete", "relatedCollection": "regions" },
+          { "field": "location_id", "header": "Location", "enabled": true, "component": "AutoComplete", "relatedCollection": "location" },
           { "field": "is_active", "header": "Active", "enabled": true, "component": "ToggleSwitch" }
         ],
         "groupBy": null,
@@ -784,7 +784,7 @@
           "allowDelete": true,
           "availability": {
             "enabled": true,
-            "collection": "crm_schedule",
+            "collection": "schedule",
             "resourceField": "provider",
             "startField": "date_start",
             "endField": "date_end",
@@ -797,7 +797,7 @@
       }
     },
     {
-      "entityApiName": "crm_schedule",
+      "entityApiName": "schedule",
       "groupKey": "Scheduler",
       "subGroup": "full",
       "settingId": "clinic-schedule-scheduler",
@@ -812,7 +812,7 @@
           "eventField": "provider"
         },
         "event": {
-          "collection": "crm_schedule",
+          "collection": "schedule",
           "primaryKey": "id",
           "titleField": "type",
           "titleFields": ["type"],
@@ -834,7 +834,7 @@
       }
     },
     {
-      "entityApiName": "crm_schedule_template",
+      "entityApiName": "schedule_template",
       "groupKey": "entity",
       "subGroup": "full",
       "settingId": "a4209b01-eab3-4b62-9346-c085929b0113",
@@ -846,7 +846,7 @@
           "status": "published",
           "settingId": "a4209b01-eab3-4b62-9346-c085929b0113"
         },
-        "entity": "crm_schedule_template",
+        "entity": "schedule_template",
         "version": 1,
         "actions": [],
         "sections": [
@@ -893,7 +893,7 @@
       }
     },
     {
-      "entityApiName": "crm_schedule_template",
+      "entityApiName": "schedule_template",
       "groupKey": "entity",
       "subGroup": "compact",
       "settingId": "b39b2c5d-22cf-48f6-bb2e-14e2bb80a383",
@@ -905,7 +905,7 @@
           "status": "published",
           "settingId": "b39b2c5d-22cf-48f6-bb2e-14e2bb80a383"
         },
-        "entity": "crm_schedule_template",
+        "entity": "schedule_template",
         "version": 1,
         "actions": [],
         "fields": [
@@ -940,7 +940,7 @@
       }
     },
     {
-      "entityApiName": "crm_schedule_template",
+      "entityApiName": "schedule_template",
       "groupKey": "RecordPage",
       "subGroup": "full",
       "settingId": "684b6ef9-ef26-49ea-9cf1-856f1b728360",
@@ -952,7 +952,7 @@
           "status": "published",
           "settingId": "684b6ef9-ef26-49ea-9cf1-856f1b728360"
         },
-        "entity": "crm_schedule_template",
+        "entity": "schedule_template",
         "version": 1,
         "pageLayoutId": "a4209b01-eab3-4b62-9346-c085929b0113",
         "sidebarEnabled": true,
@@ -993,7 +993,7 @@
       }
     },
     {
-      "entityApiName": "crm_schedule_template",
+      "entityApiName": "schedule_template",
       "groupKey": "list",
       "subGroup": "table",
       "settingId": "a0dde45d-1959-4a8e-a2da-5045f908f3bc",
@@ -1021,7 +1021,7 @@
       }
     },
     {
-      "entityApiName": "crm_schedule",
+      "entityApiName": "schedule",
       "groupKey": "entity",
       "subGroup": "full",
       "settingId": "bd8c0d07-e063-43c4-a729-c5e8402f9520",
@@ -1033,7 +1033,7 @@
           "status": "published",
           "settingId": "bd8c0d07-e063-43c4-a729-c5e8402f9520"
         },
-        "entity": "crm_schedule",
+        "entity": "schedule",
         "version": 1,
         "actions": [],
         "sections": [
@@ -1052,7 +1052,7 @@
                   { "id": "fld_slot_type", "span": 6, "field": "type", "label": "Type", "component": "Select" },
                   { "id": "fld_slot_date_start", "span": 6, "field": "date_start", "label": "Starts at", "component": "DatePicker" },
                   { "id": "fld_slot_date_end", "span": 6, "field": "date_end", "label": "Ends at", "component": "DatePicker" },
-                  { "id": "fld_slot_template", "span": 12, "field": "template", "label": "Template", "component": "AutoComplete", "relatedCollection": "crm_schedule_template" }
+                  { "id": "fld_slot_template", "span": 12, "field": "template", "label": "Template", "component": "AutoComplete", "relatedCollection": "schedule_template" }
                 ]
               },
               {
@@ -1071,7 +1071,7 @@
       }
     },
     {
-      "entityApiName": "crm_schedule",
+      "entityApiName": "schedule",
       "groupKey": "entity",
       "subGroup": "compact",
       "settingId": "09a3a4cb-f72a-4bf7-92bf-5420eaa9aa1b",
@@ -1083,7 +1083,7 @@
           "status": "published",
           "settingId": "09a3a4cb-f72a-4bf7-92bf-5420eaa9aa1b"
         },
-        "entity": "crm_schedule",
+        "entity": "schedule",
         "version": 1,
         "actions": [],
         "fields": [
@@ -1118,7 +1118,7 @@
       }
     },
     {
-      "entityApiName": "crm_schedule",
+      "entityApiName": "schedule",
       "groupKey": "RecordPage",
       "subGroup": "full",
       "settingId": "233f6726-8804-4ea6-9d5e-414aaaf031cd",
@@ -1130,7 +1130,7 @@
           "status": "published",
           "settingId": "233f6726-8804-4ea6-9d5e-414aaaf031cd"
         },
-        "entity": "crm_schedule",
+        "entity": "schedule",
         "version": 1,
         "pageLayoutId": "bd8c0d07-e063-43c4-a729-c5e8402f9520",
         "sidebarEnabled": true,
@@ -1171,7 +1171,7 @@
       }
     },
     {
-      "entityApiName": "crm_schedule",
+      "entityApiName": "schedule",
       "groupKey": "list",
       "subGroup": "table",
       "settingId": "b29ff08a-e2ab-458f-a951-7da6d536f372",
@@ -1191,7 +1191,7 @@
           { "field": "type", "header": "Type", "enabled": true, "component": "Select" },
           { "field": "date_start", "header": "Starts at", "enabled": true, "component": "DatePicker" },
           { "field": "date_end", "header": "Ends at", "enabled": true, "component": "DatePicker" },
-          { "field": "template", "header": "Template", "enabled": true, "component": "AutoComplete", "relatedCollection": "crm_schedule_template" }
+          { "field": "template", "header": "Template", "enabled": true, "component": "AutoComplete", "relatedCollection": "schedule_template" }
         ],
         "groupBy": null,
         "conditions": [],

@@ -67,7 +67,7 @@ function archivedFilter(
     }
   }
   // Schedule templates (and rare status-only archives) use status=archived.
-  if (hasStatus || apiName === 'crm_schedule_template') {
+  if (hasStatus || apiName === 'schedule_template') {
     return {
       status: { _eq: 'archived' },
       date_updated: { _lt: cutoffIso },

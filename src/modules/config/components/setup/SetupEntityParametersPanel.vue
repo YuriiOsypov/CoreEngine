@@ -66,8 +66,8 @@ const form = reactive({
   rowLevelReadAlsoIfSameTeam: false,
   /** Maps to backend_config.rowLevelFilterByUserRegion. */
   rowLevelFilterByUserRegion: false,
-  /** Maps to backend_config.shareAcrossRegions — omit system region_id. */
-  shareAcrossRegions: false,
+  /** Maps to backend_config.shareAcrossLocations — omit system region_id. */
+  shareAcrossLocations: false,
   /** Maps to backend_config.archive (ArchiveEngine). */
   archive: {
     enabled: false,
@@ -214,8 +214,8 @@ async function load(): Promise<void> {
     form.rowLevelReadAlsoIfSameRole = Boolean(data.rowLevelReadAlsoIfSameRole)
     form.rowLevelReadAlsoIfSameTeam = Boolean(data.rowLevelReadAlsoIfSameTeam)
     form.rowLevelFilterByUserRegion = Boolean(data.rowLevelFilterByUserRegion)
-    form.shareAcrossRegions = Boolean(data.shareAcrossRegions)
-    persistedShareAcrossRegions.value = Boolean(data.shareAcrossRegions)
+    form.shareAcrossLocations = Boolean(data.shareAcrossLocations)
+    persistedShareAcrossRegions.value = Boolean(data.shareAcrossLocations)
     form.archive = {
       enabled: Boolean(data.archive?.enabled),
       when: Array.isArray(data.archive?.when) ? [...data.archive.when] : [],
@@ -275,7 +275,7 @@ async function load(): Promise<void> {
   }
 }
 
-function shareAcrossRegionsConfirmMessage(enabling: boolean): string {
+function shareAcrossLocationsConfirmMessage(enabling: boolean): string {
   const api = String(props.collection || form.apiName || '')
     .trim()
     .toLowerCase()
@@ -284,37 +284,37 @@ function shareAcrossRegionsConfirmMessage(enabling: boolean): string {
   if (enabling) {
     return sensitive
       ? t(
-          'setup.entityParameters.shareAcrossRegionsEnableSensitiveConfirm',
-          'Share between regions removes Region isolation for {object}. Every site will see the same rows (subject to object permissions and Owner row security). Do not enable this on Patient or Appointment data unless you intentionally want cross-site visibility. Continue?',
+          'setup.entityParameters.shareAcrossLocationsEnableSensitiveConfirm',
+          'Share between locations removes Location isolation for {object}. Every site will see the same rows (subject to object permissions and Owner row security). Do not enable this on Patient or Appointment data unless you intentionally want cross-site visibility. Continue?',
           { object: api || 'this object' },
         )
       : t(
-          'setup.entityParameters.shareAcrossRegionsEnableConfirm',
-          'Share between regions removes Region isolation for {object}. Existing per-region rows become visible in every site (subject to object permissions and Owner row security). Continue?',
+          'setup.entityParameters.shareAcrossLocationsEnableConfirm',
+          'Share between locations removes Location isolation for {object}. Existing per-location rows become visible in every site (subject to object permissions and Owner row security). Continue?',
           { object: api || 'this object' },
         )
   }
   return t(
-    'setup.entityParameters.shareAcrossRegionsDisableConfirm',
-    'Turning Share between regions off restores the Region field. Rows with no Region (created while shared) are stamped to the Default region so scoped users can see them again. Continue?',
+    'setup.entityParameters.shareAcrossLocationsDisableConfirm',
+    'Turning Share between locations off restores the Location field. Rows with no Location (created while shared) are stamped to the Default location so scoped users can see them again. Continue?',
   )
 }
 
 function requestSave(): void {
   const enabling =
-    form.shareAcrossRegions && !persistedShareAcrossRegions.value
+    form.shareAcrossLocations && !persistedShareAcrossRegions.value
   const disabling =
-    !form.shareAcrossRegions && persistedShareAcrossRegions.value
+    !form.shareAcrossLocations && persistedShareAcrossRegions.value
   if (!enabling && !disabling) {
     void doSave()
     return
   }
   confirm.require({
     header: t(
-      'setup.entityParameters.shareAcrossRegionsConfirmHeader',
-      'Share between regions',
+      'setup.entityParameters.shareAcrossLocationsConfirmHeader',
+      'Share between locations',
     ),
-    message: shareAcrossRegionsConfirmMessage(enabling),
+    message: shareAcrossLocationsConfirmMessage(enabling),
     icon: 'pi pi-exclamation-triangle',
     acceptLabel: t('common.continue', 'Continue'),
     rejectLabel: t('common.cancel', 'Cancel'),
@@ -351,7 +351,7 @@ async function doSave(): Promise<void> {
       rowLevelFilterByUserRegion: form.ownerRowSecurity
         ? form.rowLevelFilterByUserRegion
         : false,
-      shareAcrossRegions: form.shareAcrossRegions,
+      shareAcrossLocations: form.shareAcrossLocations,
       archive: {
         enabled: form.archive.enabled,
         when: form.archive.when,
@@ -603,8 +603,8 @@ onMounted(() => {
           <label class="inline-flex items-center gap-1 m-0">
             {{
               t(
-                'setup.entityParameters.shareAcrossRegions',
-                'Share between regions',
+                'setup.entityParameters.shareAcrossLocations',
+                'Share between locations',
               )
             }}
             <button
@@ -613,8 +613,8 @@ onMounted(() => {
               v-tooltip.bottom="
                 hintTooltip(
                   t(
-                    'setup.entityParameters.shareAcrossRegionsHint',
-                    'When on, this object has no Region field: rows are visible in every site (subject to object permissions and Owner row security). When off, system Region is stamped and filtered from each user’s home region. Enabling merges cross-site visibility (avoid on Patient / Appointment unless intentional). Disabling restores Region and backfills NULL region rows to Default. Change is config-audited; packs/snapshots may set backendConfig.shareAcrossRegions too.',
+                    'setup.entityParameters.shareAcrossLocationsHint',
+                    'When on, this object has no Location field: rows are visible in every site (subject to object permissions and Owner row security). When off, system Location is stamped and filtered from each user’s home location. Enabling merges cross-site visibility (avoid on Patient / Appointment unless intentional). Disabling restores Location and backfills NULL location rows to Default. Change is config-audited; packs/snapshots may set backendConfig.shareAcrossLocations too.',
                   ),
                 )
               "
@@ -623,7 +623,7 @@ onMounted(() => {
               i
             </button>
           </label>
-          <ToggleSwitch v-model="form.shareAcrossRegions" />
+          <ToggleSwitch v-model="form.shareAcrossLocations" />
         </div>
       </div>
 
@@ -821,7 +821,7 @@ onMounted(() => {
             {{
               t(
                 'setup.entityParameters.rowLevelFilterByUserRegion',
-                'Filter by user region (legacy)',
+                'Filter by user location (legacy)',
               )
             }}
             <button
@@ -831,7 +831,7 @@ onMounted(() => {
                 hintTooltip(
                   t(
                     'setup.entityParameters.rowLevelFilterByUserRegionHint',
-                    'Ignored at runtime. Region stamp/filter applies whenever this object has the system Region field, from verified home region / Access all regions (fail closed; independent of Owner RLS). Kept for pack import/export only.',
+                    'Ignored at runtime. Location stamp/filter applies whenever this object has the system Location field, from verified home location / Access all locations (fail closed; independent of Owner RLS). Kept for pack import/export only.',
                   ),
                 )
               "

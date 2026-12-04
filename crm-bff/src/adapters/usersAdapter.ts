@@ -35,27 +35,27 @@ export interface MeUser {
   canAuthorReports: boolean
   /**
    * Assigned home region on `app_users` (verified identity).
-   * Used for stamp/filter when accessAllRegions is false.
+   * Used for stamp/filter when accessAllLocations is false.
    */
-  regionId?: string | null
+  locationId?: string | null
   /**
    * Explicit grant to skip region filter (not implied by admin).
    * Audited when changed in Setup → Users.
    */
-  accessAllRegions?: boolean
+  accessAllLocations?: boolean
   /**
    * Effective region for stamp/filter (= regionId when scoped).
    * Never taken from the request.
    */
-  currentRegionId?: string | null
+  currentLocationId?: string | null
   /**
-   * Request-scoped cache of {@link resolveRegionScope} (deny|scoped|all).
+   * Request-scoped cache of {@link resolveLocationScope} (deny|scoped|all).
    * Attached mutably so relation expand / rollups / related filters do not
-   * re-query `app_regions` per row.
+   * re-query `app_locations` per row.
    */
-  regionScope?: {
+  locationScope?: {
     mode: 'deny' | 'scoped' | 'all'
-    regionId: string | null
+    locationId: string | null
   } | null
   /** From app_user_credentials — blocks API until changed (except change-password / me). */
   mustChangePassword: boolean
@@ -111,10 +111,10 @@ function emptyMe(): MeUser {
     roleName: null,
     roleAdminAccess: false,
     canAuthorReports: false,
-    regionId: null,
-    accessAllRegions: false,
-    currentRegionId: null,
-    regionScope: null,
+    locationId: null,
+    accessAllLocations: false,
+    currentLocationId: null,
+    locationScope: null,
     mustChangePassword: false,
   }
 }

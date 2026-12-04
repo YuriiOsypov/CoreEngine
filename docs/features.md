@@ -7,10 +7,10 @@ Product surface for operators and implementers. For security layers see [`securi
 | Area | CoreEngine today |
 |------|------------------|
 | **Workflow engine** | Partial — flow **keys** + handlers (HTTP / update record), record-automation **conditions**, Setup → **Tasks**. Visual multi-step designer lives in **n8n** or **Activepieces** (MIT). |
-| **Permissions** | Partial — layered BFF security (auth → object CRUD → field sensitivity → owner row security + read-share / Teams / region). Layouts/nav are UX only. No manual share / hierarchy. See [`security.md`](./security.md). |
+| **Permissions** | Partial — layered BFF security (auth → object CRUD → field sensitivity → owner row security + read-share / Teams / location). Layouts/nav are UX only. No manual share / hierarchy. See [`security.md`](./security.md). |
 | **Owner transfer** | Change Owner on record pages (per row) with activity/revision audit; parent Change Owner **cascades** to `inheritOwnerFrom` children; Setup → Users **Transfer records** bulk-reassigns a leaver’s owner-secured rows (admin). Manual share still later. |
 | **Teams / peer groups** | **Partial** — Setup → Teams membership + entity flag **Also grant read if same team as owner** (peer read via `resolveReadPeerOwnerIds`). Same-role peer read remains. Update/delete stay owner-only. |
-| **Regions** | **Partial** — System `region_id` (Lookup → regions); stamp/filter from verified identity via **Setup → Users** (home region and/or audited **Access all regions**; not implied by Admin; fail closed). Objects can opt out via Setup → Entity parameters → **Share between regions** (retires `region_id`; document objects stay regionless; packs/snapshots may set `backendConfig.shareAcrossRegions`; disable backfills NULL → Default). Upgrade migrate seeds **Default**, backfills legacy NULL rows/users, grants all-regions to platform admins ([`upgrading.md`](./upgrading.md#regions-teams--multi-site-upgrade)). User-menu Region updates the signed-in user’s profile home region (and All regions when allowed). No request header. Multi-region membership per user later. Region profile (Address, Logo, **Location** → catalog Location, Phone, Email, Note) edits on the layout-driven record page `/object/regions/:id` (seeded Block / Compact / Page layouts; editable in Object Manager → Regions); create / delete stay in **Setup → Regions** (admin only). ScheduleEngine booking locations are Regions’ assigned Locations (`app_regions.location`), not Location.`region_id`. |
+| **Locations** | **Partial** — System `location_id` (Lookup → Locations); stamp/filter from verified identity via **Setup → Users** (home location and/or audited **Access all locations**; not implied by Admin; fail closed). Objects can opt out via Setup → Entity parameters → **Share between locations** (retires `location_id`; document objects stay locationless; packs/snapshots may set `backendConfig.shareAcrossLocations`; disable backfills NULL → Default). Upgrade migrate seeds **Default**, backfills legacy NULL rows/users, grants all-locations to platform admins ([`upgrading.md`](./upgrading.md#locations-teams--multi-site-upgrade)). User-menu Location updates the signed-in user’s profile home location (and All locations when allowed). No request header. Multi-location membership per user later. Location profile (Address, Logo, **Region** → catalog Region M2O, Phone, Email, Note) edits on the layout-driven record page `/object/location/:id` (seeded Block / Compact / Page layouts; editable in Object Manager → Locations); create / delete stay in **Setup → Locations** (admin only). ScheduleEngine catalog geography uses clinic **Region** (`/api/v1/booking/regions`, `regionId`); partition sites are **Locations** (`app_locations`, stamped `location_id`). |
 | **Authentication** | Partial — local JWT + optional **OIDC**. MFA on IdP. No SAML/SCIM. See [`oidc-sso.md`](./oidc-sso.md). |
 | **Version control** | Partial — domain packs in git (`platform:export-pack` / `apply-pack`). No in-app config revision UI. |
 | **Application builder** | Yes — Object Manager, Form / Record Page / list / tree designers, dashboards, role-scoped navigation, reports. |
@@ -40,7 +40,7 @@ Product surface for operators and implementers. For security layers see [`securi
 
 ## Resource scheduler
 
-- Scheduler palette block: resources + events, day/week calendars, drag create/move, availability against `crm_schedule` slots.
+- Scheduler palette block: resources + events, day/week calendars, drag create/move, availability against `schedule` slots.
 - **Setup → Schedule** — work-time templates and **Generate slots** (`generate_slots` job).
 - **Public booking (ScheduleEngine)** — optional sibling Engine + `/api/v1/booking/*` connector; hub holds + email confirm. Discoverable in **Setup → Engines**. Trusted-hub only (static API key, patient match returns ids). Slot checks + per-practitioner advisory lock; no GiST exclusion yet. Limitations: [`booking-connector.md`](./booking-connector.md#limitations-shipped). Family: [`engines.md`](./engines.md).
 
@@ -68,12 +68,13 @@ Product surface for operators and implementers. For security layers see [`securi
 ## Cold archive (ArchiveEngine)
 
 - Completed parents (orders, POs, work orders, …) copy to sibling **[ArchiveEngine](./archive-engine.md)** (ClickHouse + cold blobs), configured via entity `backend_config.archive` (**Setup → Object Manager → Entity parameters**, listed on **Setup → Engines**).
-- Warm retention in Postgres, then purge; region-scoped history/analytics. Implementation lives in [YuriiOsypov/ArchiveEngine](https://github.com/YuriiOsypov/ArchiveEngine), not in this repo. Family: [`engines.md`](./engines.md).
+- Warm retention in Postgres, then purge; location-scoped history/analytics. Implementation lives in [YuriiOsypov/ArchiveEngine](https://github.com/YuriiOsypov/ArchiveEngine), not in this repo. Family: [`engines.md`](./engines.md).
 
 ## Documents & list reports
 
 - Document Templates + `$payload` Field Mapping; keep template (`kind: "template"`) separate from filled values (`kind: "field"`); list Document reports; tree-aware price lists.
 - Interactive [DocEngine](https://docengine.pro/) via npm `@docengine/*` — Design → Fill → Preview → Export (HTML/PDF from one `EditorDocument` model: sections, typed fields, Mapping). Product docs: [docengine.pro/docs](https://docengine.pro/docs). Source: [docEngine](https://github.com/YuriiOsypov/docEngine) (local: `npm run docengine:use-local`). Automation generate: [`generate-document-api.md`](./generate-document-api.md).
+- Template **Role** and optional clinic **Profile** scope; CrmDocEngine layout **Filter** pairs match template Profile to record fields (e.g. Visit `profile_id` / `practitioner_id.profile_id`).
 - Cross-object file links (D2D).
 
 ## Reports, import/export, activity

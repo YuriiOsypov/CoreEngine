@@ -11,10 +11,10 @@ export interface CurrentUserGql {
   roleName: string | null
   roleAdminAccess: boolean
   canAuthorReports: boolean
-  regionId?: string | null
-  accessAllRegions?: boolean
-  /** Effective region for stamp/filter (= regionId when scoped). */
-  currentRegionId?: string | null
+  locationId?: string | null
+  accessAllLocations?: boolean
+  /** Effective location for stamp/filter (= locationId when scoped). */
+  currentLocationId?: string | null
   /** Effective Owner-RLS / $CURRENT_USER actor while View-as-role is active. */
   rolePreviewActorId?: string | null
 }
@@ -31,9 +31,9 @@ const ME_QUERY = /* GraphQL */ `
       roleName
       roleAdminAccess
       canAuthorReports
-      regionId
-      accessAllRegions
-      currentRegionId
+      locationId
+      accessAllLocations
+      currentLocationId
       rolePreviewActorId
     }
   }

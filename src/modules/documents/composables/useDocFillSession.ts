@@ -36,6 +36,8 @@ export function useDocFillSession(options: {
   exportMode: Ref<DocEngineExportMode>
   /** When false, finish skips uploading an export attachment. Default true. */
   attachFile?: Ref<boolean>
+  /** When set, enforce template Profile scope (null profile always allowed). */
+  profileIds?: Ref<string[] | undefined>
   active: Ref<boolean>
 }) {
   const { t } = useTranslation()
@@ -94,7 +96,13 @@ export function useDocFillSession(options: {
       }
 
       const roleId = await currentUserRole()
-      if (!canAccessDocTemplate(templateRecord, roleId)) {
+      if (
+        !canAccessDocTemplate(
+          templateRecord,
+          roleId,
+          options.profileIds?.value,
+        )
+      ) {
         throw new Error(
           t(
             'documents.templateAccessDenied',

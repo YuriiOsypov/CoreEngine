@@ -32,7 +32,7 @@ export interface EntityMetaDto {
    * Shared across regions — no system region_id stamp/filter.
    * Document objects always report true.
    */
-  shareAcrossRegions: boolean
+  shareAcrossLocations: boolean
   /** ArchiveEngine cold-archive config (backend_config.archive). */
   archive: EntityArchiveConfigDto
   fields: Array<{
@@ -95,7 +95,7 @@ export interface UpdateEntityMetaInput {
   rowLevelReadAlsoIfSameRole?: boolean | null
   rowLevelReadAlsoIfSameTeam?: boolean | null
   rowLevelFilterByUserRegion?: boolean | null
-  shareAcrossRegions?: boolean | null
+  shareAcrossLocations?: boolean | null
   archive?: EntityArchiveConfigDto | null
 }
 
@@ -118,7 +118,7 @@ const ENTITY_META_QUERY = /* GraphQL */ `
       rowLevelReadAlsoIfSameRole
       rowLevelReadAlsoIfSameTeam
       rowLevelFilterByUserRegion
-      shareAcrossRegions
+      shareAcrossLocations
       archive
       fields {
         apiName
@@ -152,7 +152,7 @@ const UPDATE_ENTITY_META = /* GraphQL */ `
       rowLevelReadAlsoIfSameRole
       rowLevelReadAlsoIfSameTeam
       rowLevelFilterByUserRegion
-      shareAcrossRegions
+      shareAcrossLocations
       archive
     }
   }
@@ -278,7 +278,7 @@ export async function fetchEntityMeta(apiName: string): Promise<EntityMetaDto> {
       rowLevelReadAlsoIfSameRole?: boolean | null
       rowLevelReadAlsoIfSameTeam?: boolean | null
       rowLevelFilterByUserRegion?: boolean | null
-      shareAcrossRegions?: boolean | null
+      shareAcrossLocations?: boolean | null
       archive?: unknown
       fields: EntityMetaDto['fields']
     }
@@ -304,7 +304,7 @@ export async function fetchEntityMeta(apiName: string): Promise<EntityMetaDto> {
     rowLevelReadAlsoIfSameRole: Boolean(row.rowLevelReadAlsoIfSameRole),
     rowLevelReadAlsoIfSameTeam: Boolean(row.rowLevelReadAlsoIfSameTeam),
     rowLevelFilterByUserRegion: Boolean(row.rowLevelFilterByUserRegion),
-    shareAcrossRegions: Boolean(row.shareAcrossRegions),
+    shareAcrossLocations: Boolean(row.shareAcrossLocations),
     archive: normalizeArchiveConfig(row.archive),
     fields: row.fields ?? [],
   }
@@ -335,7 +335,7 @@ export async function updateEntityMeta(
       rowLevelReadAlsoIfSameRole?: boolean | null
       rowLevelReadAlsoIfSameTeam?: boolean | null
       rowLevelFilterByUserRegion?: boolean | null
-      shareAcrossRegions?: boolean | null
+      shareAcrossLocations?: boolean | null
       archive?: unknown
     }
   }>(UPDATE_ENTITY_META, { entity, input })
@@ -360,7 +360,7 @@ export async function updateEntityMeta(
     rowLevelReadAlsoIfSameRole: Boolean(row.rowLevelReadAlsoIfSameRole),
     rowLevelReadAlsoIfSameTeam: Boolean(row.rowLevelReadAlsoIfSameTeam),
     rowLevelFilterByUserRegion: Boolean(row.rowLevelFilterByUserRegion),
-    shareAcrossRegions: Boolean(row.shareAcrossRegions),
+    shareAcrossLocations: Boolean(row.shareAcrossLocations),
     archive: normalizeArchiveConfig(row.archive),
   }
 }

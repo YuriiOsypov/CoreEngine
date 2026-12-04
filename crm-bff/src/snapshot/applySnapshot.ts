@@ -185,8 +185,8 @@ async function applyEntityMeta(
     ...(backend.rowLevelReadAlsoIfSameRole !== undefined
       ? { rowLevelReadAlsoIfSameRole: Boolean(backend.rowLevelReadAlsoIfSameRole) }
       : {}),
-    ...(backend.shareAcrossRegions !== undefined
-      ? { shareAcrossRegions: Boolean(backend.shareAcrossRegions) }
+    ...(backend.shareAcrossLocations !== undefined
+      ? { shareAcrossLocations: Boolean(backend.shareAcrossLocations) }
       : {}),
   }
   if (create) {
@@ -207,7 +207,7 @@ async function applyEntityMeta(
   if (
     !create ||
     backend.rowLevelSecurity !== undefined ||
-    backend.shareAcrossRegions !== undefined ||
+    backend.shareAcrossLocations !== undefined ||
     backend.defaultFieldSensitivity !== undefined ||
     backend.inheritOwnerFrom !== undefined ||
     backend.rowLevelReadAlsoIf !== undefined ||

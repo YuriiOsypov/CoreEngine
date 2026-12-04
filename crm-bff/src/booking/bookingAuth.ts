@@ -8,7 +8,7 @@
 import { timingSafeEqual } from 'node:crypto'
 import { postgresFetchMe } from '../adapters/postgresUsers.js'
 import type { MeUser } from '../adapters/usersAdapter.js'
-import { applyRegionContext } from '../auth/regionContext.js'
+import { applyLocationContext } from '../auth/locationContext.js'
 
 function safeEqual(a: string, b: string): boolean {
   const ab = Buffer.from(a)
@@ -37,7 +37,7 @@ export async function resolveMeFromBookingApiKey(
 
   const me = await postgresFetchMe(serviceUserId)
   if (!me?.id) return null
-  return applyRegionContext({
+  return applyLocationContext({
     ...me,
     mustChangePassword: false,
   })

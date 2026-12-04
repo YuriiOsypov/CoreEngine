@@ -7,7 +7,7 @@ import {
   loadO2MRelations,
 } from '../adapters/records/relations.js'
 import { loadPromotedFields } from '../schema/crmStorage.js'
-import { resolveRegionScope } from '../auth/regionContext.js'
+import { resolveLocationScope } from '../auth/locationContext.js'
 import { resolveRoleOwnerBypass } from './rolePermissions.js'
 import { bumpCacheEpoch, readCacheEpoch } from './cacheEpoch.js'
 
@@ -34,9 +34,9 @@ import { bumpCacheEpoch, readCacheEpoch } from './cacheEpoch.js'
  * Region (system `region_id` when present) is enforced in the same helpers
  * ({@link applyOwnerFilterIfNeeded}, {@link assertOwnerAccessIfNeeded},
  * {@link relatedOwnerFilterIfNeeded}, {@link relatedOwnerSqlIfNeeded}).
- * Scope comes from verified identity only (`resolveRegionScope`).
+ * Scope comes from verified identity only (`resolveLocationScope`).
  * Admins are **not** an implicit all-regions bypass — only
- * `access_all_regions` or SYSTEM skips region filter/assert.
+ * `access_all_locations` or SYSTEM skips region filter/assert.
  *
  * Enforcement surface (keep in sync when adding loaders):
  * - Facade: `findManyRecords` / `findOneRecord` / update / delete / `aggregateRecords`
@@ -76,14 +76,14 @@ export type EntityOwnerSecurityConfig = {
   /**
    * Legacy pack/config flag (`rowLevelFilterByUserRegion`). **Ignored at
    * runtime** — region stamp/filter runs whenever the entity has the system
-   * `region_id` field (see {@link entityHasRegionField} / resolveRegionScope).
+   * `region_id` field (see {@link entityHasLocationField} / resolveLocationScope).
    * Kept so exported packs and Setup still round-trip the key.
    */
   filterByUserRegion: boolean
 }
 
-/** Partition field for region criteria (matches `app_users.region_id`). */
-export const ROW_REGION_FIELD = 'region_id'
+/** Partition field for region criteria (matches `app_users.location_id`). */
+export const ROW_LOCATION_FIELD = 'location_id'
 
 /**
  * Extra owner ids that may **read** a row (OR with self / readAlsoIf fields).
@@ -478,11 +478,11 @@ export async function ownerAccessCheckFields(
   entityApiName: string,
 ): Promise<string[]> {
   const config = await resolveEntityOwnerSecurity(entityApiName)
-  if (config.mode !== 'owner') return [ROW_REGION_FIELD]
+  if (config.mode !== 'owner') return [ROW_LOCATION_FIELD]
   const fields = [
     ROW_OWNER_FIELD,
     'user_created',
-    ROW_REGION_FIELD,
+    ROW_LOCATION_FIELD,
     ...config.readAlsoIf,
   ]
   return Array.from(new Set(fields))
@@ -550,11 +550,11 @@ export function mergeOwnerFilter(
 }
 
 /** AND `region_id = regionId` into a filter (fail-closed when region is required). */
-export function mergeRegionFilter(
+export function mergeLocationFilter(
   filter: Record<string, unknown> | null | undefined,
-  regionId: string,
+  locationId: string,
 ): Record<string, unknown> {
-  const region = { [ROW_REGION_FIELD]: { _eq: regionId } }
+  const region = { [ROW_LOCATION_FIELD]: { _eq: locationId } }
   if (!filter || typeof filter !== 'object' || Array.isArray(filter)) {
     return region
   }
@@ -563,109 +563,109 @@ export function mergeRegionFilter(
   return { _and: [filter, region] }
 }
 
-export async function entityHasRegionField(
+export async function entityHasLocationField(
   entityApiName: string,
 ): Promise<boolean> {
   const promoted = await loadPromotedFields(entityApiName)
-  return promoted.some((field) => field.apiName === ROW_REGION_FIELD)
+  return promoted.some((field) => field.apiName === ROW_LOCATION_FIELD)
 }
 
 /**
  * Region filter from verified identity. Fail closed when deny.
  * Admin is not an implicit all-regions bypass.
  */
-export async function applyRegionFilterIfNeeded(
+export async function applyLocationFilterIfNeeded(
   entityApiName: string,
   access: RecordAccess,
   filter: Record<string, unknown> | null | undefined,
 ): Promise<Record<string, unknown> | null | undefined> {
   if (isSystemRecordAccess(access)) return filter
-  if (!(await entityHasRegionField(entityApiName))) return filter
+  if (!(await entityHasLocationField(entityApiName))) return filter
   const me = access.me
-  const scope = await resolveRegionScope(me)
+  const scope = await resolveLocationScope(me)
   if (scope.mode === 'all') return filter
-  if (scope.mode === 'deny' || !scope.regionId) {
+  if (scope.mode === 'deny' || !scope.locationId) {
     throw new Error(`Permission denied: read on ${entityApiName}`)
   }
-  return mergeRegionFilter(filter, scope.regionId)
+  return mergeLocationFilter(filter, scope.locationId)
 }
 
 /**
  * After loading a row by id: enforce region scope for non-system callers.
- * No-op when entity has no region_id or caller has access_all_regions.
+ * No-op when entity has no region_id or caller has access_all_locations.
  */
-export async function assertRegionAccessIfNeeded(
+export async function assertLocationAccessIfNeeded(
   entityApiName: string,
   access: RecordAccess,
   record: Record<string, unknown>,
   action: 'read' | 'update' | 'delete' = 'read',
 ): Promise<void> {
   if (isSystemRecordAccess(access)) return
-  if (!(await entityHasRegionField(entityApiName))) return
+  if (!(await entityHasLocationField(entityApiName))) return
   const me = access.me
   if (!me) {
     throw new Error(`Permission denied: ${action} on ${entityApiName}`)
   }
-  const scope = await resolveRegionScope(me)
+  const scope = await resolveLocationScope(me)
   if (scope.mode === 'all') return
-  if (scope.mode === 'deny' || !scope.regionId) {
+  if (scope.mode === 'deny' || !scope.locationId) {
     throw new Error(`Permission denied: ${action} on ${entityApiName}`)
   }
-  assertRecordRegion(me, entityApiName, record, action)
+  assertRecordLocation(me, entityApiName, record, action)
 }
 
 /**
  * Related-row region predicate (Directus/Hasura filter shape).
  * null = no region restriction; deny filter when scope is closed.
  */
-export async function relatedRegionFilterIfNeeded(
+export async function relatedLocationFilterIfNeeded(
   entityApiName: string,
   me: MeUser | null | undefined,
 ): Promise<Record<string, unknown> | null> {
   if (!me) return null
-  if (!(await entityHasRegionField(entityApiName))) return null
-  const scope = await resolveRegionScope(me)
+  if (!(await entityHasLocationField(entityApiName))) return null
+  const scope = await resolveLocationScope(me)
   if (scope.mode === 'all') return null
-  if (scope.mode === 'deny' || !scope.regionId) {
-    return { [ROW_REGION_FIELD]: { _eq: '__rls_deny__' } }
+  if (scope.mode === 'deny' || !scope.locationId) {
+    return { [ROW_LOCATION_FIELD]: { _eq: '__rls_deny__' } }
   }
-  return { [ROW_REGION_FIELD]: { _eq: scope.regionId } }
+  return { [ROW_LOCATION_FIELD]: { _eq: scope.locationId } }
 }
 
 /**
  * Effective region for stamp/filter from verified identity only
- * (`currentRegionId` after applyRegionContext, else `regionId`).
+ * (`currentLocationId` after applyLocationContext, else `regionId`).
  */
-export function readMeRegionId(me: MeUser | null | undefined): string | null {
+export function readMeLocationId(me: MeUser | null | undefined): string | null {
   if (!me) return null
   const current =
-    typeof me.currentRegionId === 'string' ? me.currentRegionId.trim() : ''
+    typeof me.currentLocationId === 'string' ? me.currentLocationId.trim() : ''
   if (current) return current
   const assigned =
-    typeof me.regionId === 'string' ? me.regionId.trim() : ''
+    typeof me.locationId === 'string' ? me.locationId.trim() : ''
   return assigned || null
 }
 
-export function readRecordRegionId(
+export function readRecordLocationId(
   record: Record<string, unknown>,
 ): string | null {
-  return scalarOwnerId(record[ROW_REGION_FIELD])
+  return scalarOwnerId(record[ROW_LOCATION_FIELD])
 }
 
 /**
  * Require record.region_id === identity region (scoped callers).
  */
-export function assertRecordRegion(
+export function assertRecordLocation(
   me: MeUser,
   entityApiName: string,
   record: Record<string, unknown>,
   action: 'read' | 'update' | 'delete' = 'read',
 ): void {
-  const myRegion = readMeRegionId(me)
+  const myRegion = readMeLocationId(me)
   if (!myRegion) {
     throw new Error(`Permission denied: ${action} on ${entityApiName}`)
   }
-  const rowRegion = readRecordRegionId(record)
+  const rowRegion = readRecordLocationId(record)
   if (rowRegion && rowRegion === myRegion) return
   throw new Error(`Permission denied: ${action} on ${entityApiName}`)
 }
@@ -754,14 +754,14 @@ async function roleBypassesOwnerForAction(
 /**
  * When entity is owner-secured and caller is a non-admin user without View All,
  * return a filter that restricts to their rows. Always applies region scope when
- * the entity has `region_id` (admins still need access_all_regions).
+ * the entity has `region_id` (admins still need access_all_locations).
  */
 export async function applyOwnerFilterIfNeeded(
   entityApiName: string,
   access: RecordAccess,
   filter: Record<string, unknown> | null | undefined,
 ): Promise<Record<string, unknown> | null | undefined> {
-  let next = await applyRegionFilterIfNeeded(entityApiName, access, filter)
+  let next = await applyLocationFilterIfNeeded(entityApiName, access, filter)
   if (bypassesRowLevelSecurity(access)) return next
   const mode = await resolveEntityRowLevelSecurity(entityApiName)
   if (mode !== 'owner') return next
@@ -791,7 +791,7 @@ export async function assertOwnerAccessIfNeeded(
   action: 'read' | 'update' | 'delete' = 'read',
 ): Promise<void> {
   if (isSystemRecordAccess(access)) return
-  await assertRegionAccessIfNeeded(entityApiName, access, record, action)
+  await assertLocationAccessIfNeeded(entityApiName, access, record, action)
   if (bypassesRowLevelSecurity(access)) return
   const mode = await resolveEntityRowLevelSecurity(entityApiName)
   if (mode !== 'owner') return
@@ -834,7 +834,7 @@ export async function relatedOwnerFilterIfNeeded(
       }
     }
   }
-  const regionPart = await relatedRegionFilterIfNeeded(entityApiName, me)
+  const regionPart = await relatedLocationFilterIfNeeded(entityApiName, me)
   if (ownerPart && regionPart) return { _and: [ownerPart, regionPart] }
   return ownerPart ?? regionPart
 }
@@ -976,7 +976,7 @@ export async function assertRelatedOwnerFilterHopsSupported(
  * `ownerColumnExpr` must already be a safe identifier/expression (not user input).
  * When `readAlsoIf` is set, OR those columns on the same alias (`r.to_user = $n`).
  * Peer read ORs `owner_id = ANY(peerOwnerIds)` (same-role / Teams).
- * Region is ANDed for scoped callers (admins still need access_all_regions).
+ * Region is ANDed for scoped callers (admins still need access_all_locations).
  */
 export async function relatedOwnerSqlIfNeeded(
   entityApiName: string,
@@ -1024,14 +1024,14 @@ export async function relatedOwnerSqlIfNeeded(
     }
   }
 
-  if (await entityHasRegionField(entityApiName)) {
-    const scope = await resolveRegionScope(me)
-    if (scope.mode === 'deny' || (scope.mode === 'scoped' && !scope.regionId)) {
+  if (await entityHasLocationField(entityApiName)) {
+    const scope = await resolveLocationScope(me)
+    if (scope.mode === 'deny' || (scope.mode === 'scoped' && !scope.locationId)) {
       return { sql: 'FALSE', params: [] }
     }
-    if (scope.mode === 'scoped' && scope.regionId) {
-      andParts.push(`(${tableAlias}.${ROW_REGION_FIELD})::text = $${nextParam}`)
-      params.push(scope.regionId)
+    if (scope.mode === 'scoped' && scope.locationId) {
+      andParts.push(`(${tableAlias}.${ROW_LOCATION_FIELD})::text = $${nextParam}`)
+      params.push(scope.locationId)
       nextParam += 1
     }
   }

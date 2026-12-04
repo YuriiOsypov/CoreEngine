@@ -417,6 +417,7 @@ watch(
                   :field="field"
                   :collection="schema.entity"
                   :record-id="parentId ?? ''"
+                  :record="modelValue"
                   :active="!groupCollapsed[group.id]"
                 />
               </template>

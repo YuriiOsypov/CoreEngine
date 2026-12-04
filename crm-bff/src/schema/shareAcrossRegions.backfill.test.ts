@@ -36,46 +36,46 @@ vi.mock('./crmStorage.js', async () => {
 })
 
 import {
-  backfillNullRegionIdsForEntity,
-  resolveDefaultRegionIdForBackfill,
+  backfillNullLocationIdsForEntity,
+  resolveDefaultLocationIdForBackfill,
 } from './entityRegistry.js'
 
-describe('shareAcrossRegions NULL region backfill', () => {
+describe('shareAcrossLocations NULL location backfill', () => {
   beforeEach(() => {
     query.mockReset()
   })
 
-  it('prefers Default region then falls back to first active', async () => {
-    query.mockResolvedValueOnce([{ id: 'reg-default' }])
-    await expect(resolveDefaultRegionIdForBackfill()).resolves.toBe(
-      'reg-default',
+  it('prefers Default location then falls back to first active', async () => {
+    query.mockResolvedValueOnce([{ id: 'loc-default' }])
+    await expect(resolveDefaultLocationIdForBackfill()).resolves.toBe(
+      'loc-default',
     )
 
     query.mockResolvedValueOnce([])
-    query.mockResolvedValueOnce([{ id: 'reg-como' }])
-    await expect(resolveDefaultRegionIdForBackfill()).resolves.toBe('reg-como')
+    query.mockResolvedValueOnce([{ id: 'loc-como' }])
+    await expect(resolveDefaultLocationIdForBackfill()).resolves.toBe('loc-como')
   })
 
-  it('stamps NULL region_id on typed crm_schema tables', async () => {
+  it('stamps NULL location_id on typed crm_schema tables', async () => {
     query
-      .mockResolvedValueOnce([{ id: 'reg-default' }]) // resolveDefault
-      .mockResolvedValueOnce([{ column_name: 'region_id' }]) // information_schema
+      .mockResolvedValueOnce([{ id: 'loc-default' }]) // resolveDefault
+      .mockResolvedValueOnce([{ column_name: 'location_id' }]) // information_schema
       .mockResolvedValueOnce([{ id: 'row-1' }, { id: 'row-2' }]) // UPDATE RETURNING
 
-    const count = await backfillNullRegionIdsForEntity('patient', {
+    const count = await backfillNullLocationIdsForEntity('patient', {
       storage: 'typed',
     })
     expect(count).toBe(2)
-    expect(String(query.mock.calls[2]?.[0])).toMatch(/SET region_id/)
-    expect(query.mock.calls[2]?.[1]).toEqual(['reg-default'])
+    expect(String(query.mock.calls[2]?.[0])).toMatch(/SET location_id/)
+    expect(query.mock.calls[2]?.[1]).toEqual(['loc-default'])
   })
 
-  it('stamps NULL region_id on jsonb business_records', async () => {
+  it('stamps NULL location_id on jsonb business_records', async () => {
     query
-      .mockResolvedValueOnce([{ id: 'reg-default' }])
+      .mockResolvedValueOnce([{ id: 'loc-default' }])
       .mockResolvedValueOnce([{ id: 'br-1' }])
 
-    const count = await backfillNullRegionIdsForEntity('legacy_obj', {
+    const count = await backfillNullLocationIdsForEntity('legacy_obj', {
       storage: 'jsonb',
     })
     expect(count).toBe(1)

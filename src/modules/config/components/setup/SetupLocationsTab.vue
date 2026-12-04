@@ -1,6 +1,6 @@
 <script lang="ts">
 export default {
-  name: 'SetupRegionsTab',
+  name: 'SetupLocationsTab',
 }
 </script>
 
@@ -11,12 +11,12 @@ import { useConfirm } from 'openvue/useconfirm'
 import { useToast } from 'openvue/usetoast'
 import { useTranslation } from '@/core/translation'
 import {
-  REGIONS_COLLECTION,
-  createAppRegion,
-  deleteAppRegion,
-  fetchAppRegionsAdmin,
-  type AppRegionAdminDto,
-} from '@/core/graphql/regionAdminApi'
+  LOCATIONS_COLLECTION,
+  createAppLocation,
+  deleteAppLocation,
+  fetchAppLocationsAdmin,
+  type AppLocationAdminDto,
+} from '@/core/graphql/locationAdminApi'
 import { readCurrentUserBridge } from '@/core/graphql/currentUserApi'
 import SetupPageHeader from './SetupPageHeader.vue'
 
@@ -28,7 +28,7 @@ const router = useRouter()
 const loading = ref(false)
 const saving = ref(false)
 const isAdmin = ref(false)
-const regions = ref<AppRegionAdminDto[]>([])
+const locations = ref<AppLocationAdminDto[]>([])
 const searchQuery = ref('')
 const dialogVisible = ref(false)
 
@@ -37,19 +37,22 @@ const form = reactive({
   isActive: true,
 })
 
-const layoutSetupPath = `/setup/objects/${REGIONS_COLLECTION}`
+const layoutSetupPath = `/setup/objects/${LOCATIONS_COLLECTION}`
 
-const filteredRegions = computed(() => {
+const filteredLocations = computed(() => {
   const q = searchQuery.value.trim().toLowerCase()
-  if (!q) return regions.value
-  return regions.value.filter((region) =>
-    [region.name, region.phone, region.email]
-      .some((value) => String(value || '').toLowerCase().includes(q)),
+  if (!q) return locations.value
+  return locations.value.filter((location) =>
+    [location.name, location.phone, location.email].some((value) =>
+      String(value || '')
+        .toLowerCase()
+        .includes(q),
+    ),
   )
 })
 
-function regionRecordPath(id: string): string {
-  return `/object/${REGIONS_COLLECTION}/${encodeURIComponent(id)}`
+function locationRecordPath(id: string): string {
+  return `/object/${LOCATIONS_COLLECTION}/${encodeURIComponent(id)}`
 }
 
 function showError(err: unknown, summary?: string): void {
@@ -67,12 +70,12 @@ async function load(): Promise<void> {
     const me = await readCurrentUserBridge()
     isAdmin.value = Boolean(me.adminAccess || me.roleAdminAccess)
     if (!isAdmin.value) {
-      regions.value = []
+      locations.value = []
       return
     }
-    regions.value = await fetchAppRegionsAdmin()
+    locations.value = await fetchAppLocationsAdmin()
   } catch (err) {
-    showError(err, t('setup.regions.loadError', 'Failed to load regions'))
+    showError(err, t('setup.locations.loadError', 'Failed to load locations'))
   } finally {
     loading.value = false
   }
@@ -88,33 +91,33 @@ async function save(): Promise<void> {
   const name = form.name.trim()
   if (!name) {
     showError(
-      new Error(t('setup.regions.nameRequired', 'Region name is required')),
+      new Error(t('setup.locations.nameRequired', 'Location name is required')),
     )
     return
   }
   saving.value = true
   try {
-    const created = await createAppRegion({ name, isActive: form.isActive })
+    const created = await createAppLocation({ name, isActive: form.isActive })
     toast.add({
       severity: 'success',
-      summary: t('setup.regions.created', 'Region created'),
+      summary: t('setup.locations.created', 'Location created'),
       life: 3000,
     })
     dialogVisible.value = false
-    await router.push(regionRecordPath(created.id))
+    await router.push(locationRecordPath(created.id))
   } catch (err) {
-    showError(err, t('setup.regions.saveError', 'Failed to save region'))
+    showError(err, t('setup.locations.saveError', 'Failed to save location'))
   } finally {
     saving.value = false
   }
 }
 
-function confirmDelete(region: AppRegionAdminDto): void {
+function confirmDelete(location: AppLocationAdminDto): void {
   confirm.require({
     message: t(
-      'setup.regions.deleteConfirm',
-      'Delete region "{name}"? Users keep no region assignment.',
-      { name: region.name },
+      'setup.locations.deleteConfirm',
+      'Delete location "{name}"? Users keep no location assignment.',
+      { name: location.name },
     ),
     header: t('common.confirm', 'Confirm'),
     acceptLabel: t('common.delete', 'Delete'),
@@ -122,15 +125,18 @@ function confirmDelete(region: AppRegionAdminDto): void {
     acceptClass: 'p-button-danger',
     accept: async () => {
       try {
-        await deleteAppRegion(region.id)
+        await deleteAppLocation(location.id)
         toast.add({
           severity: 'success',
-          summary: t('setup.regions.deleted', 'Region deleted'),
+          summary: t('setup.locations.deleted', 'Location deleted'),
           life: 3000,
         })
         await load()
       } catch (err) {
-        showError(err, t('setup.regions.deleteError', 'Failed to delete region'))
+        showError(
+          err,
+          t('setup.locations.deleteError', 'Failed to delete location'),
+        )
       }
     },
   })
@@ -144,12 +150,12 @@ onMounted(() => {
 <template>
   <section class="flex flex-col gap-3">
     <SetupPageHeader
-      :title="t('setup.regions.title', 'Regions')"
+      :title="t('setup.locations.title', 'Location')"
       icon-class="pi pi-map-marker"
       :meta="
         t(
-          'setup.regions.subtitle',
-          'Site / clinic partitions. Assign each user a home region and/or Access all regions (audited). Objects get system region_id; access is fail-closed without a grant.',
+          'setup.locations.subtitle',
+          'Site / clinic partitions. Assign each user a home location and/or Access all locations (audited). Objects get system location_id; access is fail-closed without a grant.',
         )
       "
     />
@@ -173,17 +179,17 @@ onMounted(() => {
           />
         </IconField>
         <Button
-          :label="t('setup.regions.new', 'New region')"
+          :label="t('setup.locations.new', 'New location')"
           icon="pi pi-plus"
           :disabled="loading"
           @click="openCreate"
         />
         <Button
           v-tooltip.bottom="
-            t('setup.regions.layoutsHint', 'Edit Region Block / Page layouts')
+            t('setup.locations.layoutsHint', 'Edit Location Block / Page layouts')
           "
           icon="pi pi-objects-column"
-          :label="t('setup.regions.layouts', 'Layouts')"
+          :label="t('setup.locations.layouts', 'Layouts')"
           severity="secondary"
           outlined
           @click="router.push(layoutSetupPath)"
@@ -198,7 +204,7 @@ onMounted(() => {
       </div>
 
       <DataTable
-        :value="filteredRegions"
+        :value="filteredLocations"
         data-key="id"
         :loading="loading"
         size="small"
@@ -206,25 +212,25 @@ onMounted(() => {
       >
         <Column
           field="name"
-          :header="t('setup.regions.name', 'Name')"
+          :header="t('setup.locations.name', 'Name')"
         >
           <template #body="{ data }">
-            <RouterLink class="setup-link" :to="regionRecordPath(data.id)">
+            <RouterLink class="setup-link" :to="locationRecordPath(data.id)">
               {{ data.name }}
             </RouterLink>
           </template>
         </Column>
         <Column
           field="phone"
-          :header="t('setup.regions.phone', 'Phone')"
+          :header="t('setup.locations.phone', 'Phone')"
         />
         <Column
           field="email"
-          :header="t('setup.regions.email', 'Email')"
+          :header="t('setup.locations.email', 'Email')"
         />
         <Column
           field="userCount"
-          :header="t('setup.regions.users', 'Users')"
+          :header="t('setup.locations.users', 'Users')"
           style="width: 6rem"
         />
         <Column
@@ -264,12 +270,12 @@ onMounted(() => {
     <Dialog
       v-model:visible="dialogVisible"
       modal
-      :header="t('setup.regions.new', 'New region')"
+      :header="t('setup.locations.new', 'New location')"
       :style="{ width: '28rem' }"
     >
       <div class="flex flex-col gap-3">
         <div class="flex flex-col gap-1">
-          <label>{{ t('setup.regions.name', 'Name') }}</label>
+          <label>{{ t('setup.locations.name', 'Name') }}</label>
           <InputText v-model="form.name" class="w-full" />
         </div>
         <div class="flex align-items-center justify-content-between gap-2">
@@ -284,7 +290,7 @@ onMounted(() => {
           @click="dialogVisible = false"
         />
         <Button
-          :label="t('setup.regions.createAndOpen', 'Create and open')"
+          :label="t('setup.locations.createAndOpen', 'Create and open')"
           :loading="saving"
           @click="save"
         />

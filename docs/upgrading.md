@@ -99,9 +99,9 @@ Archive and optional scratch-database restore (needs `pg_dump` / `pg_restore` on
 npm run registry:smoke-backup-restore
 ```
 
-## Regions (Teams / multi-site) upgrade
+## Locations (Teams / multi-site) upgrade
 
-Kernel migrations `202611300001`–`202611300006` introduce **Regions** (system `region_id`, fail-closed identity scope, `access_all_regions`).
+Kernel migrations `202611300001`–`202611300006` introduced site partition (then named **Regions**: system `region_id`, `access_all_regions`). After `202612040001`–`202612040003` the product vocabulary is **Location** (`app_locations`, `location_id`, `access_all_locations`) — see [Location ↔ Region swap](#location--region-swap-202612040001202612040003) below. Steps in this section describe what each migration did when applied; operators use **Setup → Locations** today.
 
 ### Maintenance window (`202611300005`)
 
@@ -116,7 +116,7 @@ Kernel migrations `202611300001`–`202611300006` introduce **Regions** (system 
 
 Without that backfill, scoped users would see **no** legacy rows (filter is `region_id = home`), and users with neither home nor all-regions — **including admins** — would be denied on every region-scoped entity.
 
-**Review the admin grant.** Step 4 is permanent until an operator clears it in Setup → Users. It is intentional for a smooth single-site upgrade, but it is **not** the long-term fail-closed posture (admins are not implicitly all-regions at runtime). After migrate, review which admins should keep **Access all regions** and turn it off for the rest if you want them scoped to a home region only.
+**Review the admin grant.** Step 4 is permanent until an operator clears it in Setup → Users. It is intentional for a smooth single-site upgrade, but it is **not** the long-term fail-closed posture (admins are not implicitly all-locations at runtime). After migrate, review which admins should keep **Access all locations** and turn it off for the rest if you want them scoped to a home location only.
 
 **Upsert / import vs unique indexes:** REST `?upsert=true&by=<uniqueField>` and CSV import match existing rows with a region-scoped list query (`findMany` / bridge read), **not** SQL `ON CONFLICT` against `uq_*` column lists. No conflict-target rewrite is required when indexes lead with `region_id`; lookups already inherit the caller’s region filter. DB uniqueness is per-region (`region_id` + fields, `NULLS NOT DISTINCT`).
 
@@ -124,16 +124,32 @@ Without that backfill, scoped users would see **no** legacy rows (filter is `reg
 
 | Goal | Action |
 |------|--------|
-| Stay single-site | Confirm Default region + lists; **review** which admins keep `access_all_regions` |
-| Split into clinics / sites | Setup → Regions: create regions; reassign users’ home region; move or re-stamp business rows’ `region_id`; grant **Access all regions** only to operators who need cross-site lists/reports (audited). Clear auto-granted admin all-regions where you want fail-closed admins |
-| Unique-index conflicts on backfill | Pre-existing duplicate unique keys that only collided once `region_id` was filled can abort migrate — dedupe those rows, then re-run `registry:migrate` |
+| Stay single-site | Confirm Default location + lists; **review** which admins keep `access_all_locations` |
+| Split into clinics / sites | **Setup → Locations**: create locations; reassign users’ home location; move or re-stamp business rows’ `location_id`; grant **Access all locations** only to operators who need cross-site lists/reports (audited). Clear auto-granted admin all-locations where you want fail-closed admins |
+| Unique-index conflicts on backfill | Pre-existing duplicate unique keys that only collided once partition id was filled can abort migrate — dedupe those rows, then re-run `registry:migrate` |
 
-### Region profile + Location (`202612010001` / `202612010002`)
+### Location profile + catalog Region (`202612010001` / `202612010002`)
 
-- **`202612010001`** — `app_regions` profile columns (`address`, `logo` → `files`, `phone`, `email`, `note`); unhides PLATFORM `regions`; seeds Block / Compact / Page layouts. Idempotent field upserts; layouts use `ON CONFLICT DO NOTHING` (customized layouts are kept).
-- **`202612010002`** — `app_regions.location` (UUID) + registry M2O → clinic pack `location` (relation insert no-ops until that entity exists). Patches seeded layouts to expose Location. Needed for ScheduleEngine booking region stamp.
+- **`202612010001`** — partition profile columns on `app_regions` (later `app_locations`): `address`, `logo` → `files`, `phone`, `email`, `note`; unhides PLATFORM partition entity; seeds Block / Compact / Page layouts. Idempotent field upserts; layouts use `ON CONFLICT DO NOTHING` (customized layouts are kept).
+- **`202612010002`** — partition pointer to catalog geography (column renamed through the `20261204*` swap to `app_locations.region` M2O → clinic pack **Region**). Patches seeded layouts. Needed for ScheduleEngine catalog `regionId` → partition `location_id` stamp.
 
-Apply clinic pack (or create a Location object) before expecting the Region → Location lookup to resolve. Profile edits stay on `/object/regions/:id`; create/delete remain Setup → Regions.
+Apply the clinic pack (or create a **Region** catalog object) before expecting the Location → Region lookup to resolve. Profile edits stay on `/object/location/:id`; create/delete remain **Setup → Location**.
+
+### Location ↔ Region swap (`202612040001`–`202612040003`)
+
+Three idempotent kernel steps (interim **Area** on clinic catalog) rename partition **Region** ↔ catalog **Location**:
+
+| Migration | Effect |
+|-----------|--------|
+| **`202612040001`** | Clinic `location` entity → `area`; `service` / `appointment` FKs → `area_id`; partition pointer `app_regions.location` → `area` |
+| **`202612040002`** | `app_regions` → `app_locations`; `region_id` → `location_id` on `app_users` and `crm_schema.*`; `access_all_regions` → `access_all_locations`; registry entity `regions` → `locations`; field `region_id` → `location_id`; `_rgn_*` composite indexes → `_loc_*`; `backend_config.shareAcrossRegions` → `shareAcrossLocations` |
+| **`202612040003`** | Catalog `area` → `region`; FKs `area_id` → `region_id`; `app_locations.area` → `region` (M2O to catalog Region); clinic layouts point at `region` |
+
+**Maintenance window (`202612040002`):** Renames columns, registry rows, and index **names** (`ALTER INDEX … RENAME`, plus per-table `_rgn_*` → `_loc_*`). Unique indexes that already lead with the partition column do **not** need DROP/CREATE after a column rename in Postgres. On very large databases, still plan a window — the migration header warns about exclusive locks while renaming indexes. Fresh **ddlSync** / Schema sync afterward emits `_loc_*` standard indexes (`planStandardIndexes` in `ddlSync.ts`), not `_rgn_*`.
+
+**ScheduleEngine:** Cut over in the **same release** — catalog `GET /api/v1/booking/regions` + `regionId`; partition stamp `location_id`. See [`booking-connector.md`](./booking-connector.md#breaking-rename-region--location).
+
+**Page Layout canvas:** Block Layout **regions** (header / column / tab areas) are unchanged — only partition and clinic catalog vocabulary moved.
 
 ### Appointment no-overlap (`202612020002` + ddlSync)
 
@@ -159,17 +175,17 @@ Creates `public.app_rate_limit_buckets` so booking failed-API-key limits (`booki
 
 Adds CHECK `appointment_ends_after_starts` (`ends_at > starts_at`) so UI/API cannot store inverted ranges that would make `tstzrange` raise a data exception when building the no-overlap EXCLUDE. **Fails migrate** if any row already has `ends_at <= starts_at` — fix those rows, then re-run. ddlSync also ensures the CHECK after clinic pack / Schema sync.
 
-### Region-first indexes (`202612020001`)
+### Location-first indexes (`202612020001` + ddlSync)
 
-Scoped reads always filter `region_id = …`, so on every region-scoped `crm_schema` table the migrate (and Schema sync for new objects) builds:
+Scoped reads always filter `location_id = …`, so on every location-scoped `crm_schema` table the migrate (and Schema sync for new objects) builds:
 
 | Index | Purpose |
 |------|---------|
-| `<table>_rgn_updated_at_idx` `(region_id, updated_at DESC)` | Default scoped list sort |
-| `<table>_rgn_status_idx` / `<table>_rgn_is_deleted_idx` | Envelope columns (scoped lists filter non-archived rows) |
-| `<table>_rgn_<field>_idx` `(region_id, <field>)` | Each non-FK field with **Indexed** set in Setup |
+| `<table>_loc_updated_at_idx` `(location_id, updated_at DESC)` | Default scoped list sort |
+| `<table>_loc_status_idx` / `<table>_loc_is_deleted_idx` | Envelope columns (scoped lists filter non-archived rows) |
+| `<table>_loc_<field>_idx` `(location_id, <field>)` | Each non-FK field with **Indexed** set in Setup |
 
-It then drops the superseded `<table>_<field>_idx` for those fields and the standalone `<table>_region_id_idx`. Kept on purpose: FK indexes (`<table>_<fk>_idx` — joins / cascades have no region), `(updated_at DESC)` (all-regions and system reads), FTS / `data` GIN indexes, and `uq_*` (already region-first). Objects without `region_id` keep single-column indexes. `CREATE INDEX` blocks writes per table while it builds — use a maintenance window on large tables.
+Databases that applied `202612020001` before `202612040002` may still have had `_rgn_*` names until that swap renames them to `_loc_*`. It then drops the superseded `<table>_<field>_idx` for those fields and the standalone `<table>_location_id_idx` (formerly `_region_id_idx`). Kept on purpose: FK indexes (`<table>_<fk>_idx` — joins / cascades have no location), `(updated_at DESC)` (all-locations and system reads), FTS / `data` GIN indexes, and `uq_*` (already location-first). Objects without `location_id` keep single-column indexes. `CREATE INDEX` blocks writes per table while it builds — use a maintenance window on large tables.
 
 Runtime rules (DB identity only, no request header): [`security.md`](./security.md).
 
@@ -178,7 +194,7 @@ Runtime rules (DB identity only, no request header): [`security.md`](./security.
 1. `GET http://localhost:4000/health`
 2. Sign in as admin (or SSO)
 3. Open one list + one record detail for a pack object you care about
-4. If Regions migrations just applied: confirm Setup → Regions shows **Default**, admin can open lists, and a non-admin user with a home region sees legacy rows
+4. If Location migrations just applied: confirm **Setup → Locations** shows **Default**, admin can open lists, and a non-admin user with a home location sees legacy rows
 5. If you use server document generate, run one generate smoke (real PDF uses published `@docengine/pdf-renderer@0.0.107`, or `npm run docengine:use-local`)
 
 ## Rollback

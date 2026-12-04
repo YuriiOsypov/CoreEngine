@@ -10,7 +10,7 @@ Discoverable in **Setup → Engines** (objects with `archive.enabled`). Full con
 **Do not** implement ClickHouse workers or cold blob storage inside CoreEngine. This repo only:
 
 1. Stores admin archive config on entities (`backend_config.archive`) — **Setup → Entity parameters → ArchiveEngine**
-2. Proxies history reads through the BFF (`GET /api/v1/archive/records`) with **region from verified identity** — Account record **Order history** button
+2. Proxies history reads through the BFF (`GET /api/v1/archive/records`) with **location from verified identity** (`resolveLocationScope`) — Account record **Order history** button
 3. Links here for operators
 
 ## Locked product decisions

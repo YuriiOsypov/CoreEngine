@@ -16,6 +16,9 @@ import { andFilters, notArchivedFilter } from './docArchiveFilter'
 import {
   canAccessDocTemplate,
   docTemplateAccessFilter,
+  docTemplateProfileAccessFilter,
+  parseDocTemplateProfileId,
+  parseDocTemplateProfileName,
   parseDocTemplateRoleId,
   parseDocTemplateRoleName,
 } from './docTemplateRole'
@@ -28,6 +31,9 @@ const LIST_FIELDS = [
   'role',
   'role.id',
   'role.name',
+  'profile',
+  'profile.id',
+  'profile.name',
   'is_active',
   'attach_file',
   'output_format',
@@ -53,6 +59,7 @@ const SAVE_RETURN_FIELDS = [
   'description',
   'collection',
   'role',
+  'profile',
   'is_active',
   'attach_file',
   'output_format',
@@ -78,6 +85,8 @@ function toListItem(record: DocTemplateRecord): DocTemplateListItem {
     collection: record.collection ?? null,
     roleId: parseDocTemplateRoleId(record.role),
     roleName: parseDocTemplateRoleName(record.role),
+    profileId: parseDocTemplateProfileId(record.profile),
+    profileName: parseDocTemplateProfileName(record.profile),
     dateCreated: record.date_created ?? null,
     dateUpdated: record.date_updated ?? null,
     userCreatedName: formatUserName(record.user_created),
@@ -87,18 +96,29 @@ function toListItem(record: DocTemplateRecord): DocTemplateListItem {
 
 export type DocTemplateListScope = 'setup' | 'runtime'
 
+export type DocTemplateRuntimeAccess = {
+  /** When set, apply profile null-OR-eq filter. `undefined` skips profile filtering. */
+  profileIds?: string[]
+}
+
 export async function loadDocTemplateListItems(
   collection: string,
   scope: DocTemplateListScope = 'setup',
+  access?: DocTemplateRuntimeAccess,
 ): Promise<DocTemplateListItem[]> {
   const roleId = scope === 'runtime' ? await currentUserRole() : null
   const accessFilter = scope === 'runtime' ? docTemplateAccessFilter(roleId) : {}
+  const profileFilter =
+    scope === 'runtime'
+      ? docTemplateProfileAccessFilter(access?.profileIds)
+      : {}
 
   const records = (await bridgeReadItems(DOC_TEMPLATE_COLLECTION, {
     filter: andFilters(
       { collection: { _eq: collection } },
       notArchivedFilter(),
       accessFilter,
+      profileFilter,
       scope === 'runtime' ? { is_active: { _neq: false } } : {},
     ),
     fields: [...LIST_FIELDS],
@@ -112,12 +132,21 @@ export async function loadDocTemplateListItems(
 /** All non-archived templates (App Setup Document Templates). */
 export async function loadAllDocTemplateListItems(
   scope: DocTemplateListScope = 'setup',
+  access?: DocTemplateRuntimeAccess,
 ): Promise<DocTemplateListItem[]> {
   const roleId = scope === 'runtime' ? await currentUserRole() : null
   const accessFilter = scope === 'runtime' ? docTemplateAccessFilter(roleId) : {}
+  const profileFilter =
+    scope === 'runtime'
+      ? docTemplateProfileAccessFilter(access?.profileIds)
+      : {}
 
   const records = (await bridgeReadItems(DOC_TEMPLATE_COLLECTION, {
-    filter: andFilters(notArchivedFilter(), accessFilter),
+    filter: andFilters(
+      notArchivedFilter(),
+      accessFilter,
+      profileFilter,
+    ),
     fields: [...LIST_FIELDS],
     sort: ['collection', 'name'],
     limit: -1,
@@ -126,11 +155,12 @@ export async function loadAllDocTemplateListItems(
   return records.map(toListItem)
 }
 
-/** Non-archived templates available for runtime document actions (role-filtered). */
+/** Non-archived templates available for runtime document actions (role + optional profile). */
 export async function loadPublishedDocTemplateOptions(
   collection: string,
+  access?: DocTemplateRuntimeAccess,
 ): Promise<DocTemplateOption[]> {
-  return loadDocTemplateListItems(collection, 'runtime').then((items) =>
+  return loadDocTemplateListItems(collection, 'runtime', access).then((items) =>
     items.map((item) => ({
       id: item.id,
       name: item.name,
@@ -152,15 +182,16 @@ export async function loadDocTemplateById(
   }
 }
 
-/** Loads a template only when the current user's role may access it. */
+/** Loads a template only when the current user's role (and optional profile) may access it. */
 export async function loadDocTemplateByIdForCurrentUser(
   templateId: string,
+  access?: DocTemplateRuntimeAccess,
 ): Promise<DocTemplateRecord | null> {
   const record = await loadDocTemplateById(templateId)
   if (!record) return null
 
   const roleId = await currentUserRole()
-  if (!canAccessDocTemplate(record, roleId)) return null
+  if (!canAccessDocTemplate(record, roleId, access?.profileIds)) return null
 
   return record
 }
@@ -174,6 +205,7 @@ export async function saveDocTemplate(
     description: input.description?.trim() || null,
     collection: input.collection,
     role: input.roleId ?? null,
+    profile: input.profileId ?? null,
     [DOC_TEMPLATE_BODY_FIELD]: input.body,
     field_mapping: input.field_mapping ?? null,
     is_active: input.isActive !== false,

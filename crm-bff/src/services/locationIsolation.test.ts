@@ -7,7 +7,7 @@ import type { MeUser } from '../adapters/usersAdapter.js'
 
 const resolveRoleOwnerBypass = vi.fn()
 const loadPromotedFields = vi.fn()
-const resolveRegionScope = vi.fn()
+const resolveLocationScope = vi.fn()
 const resolveRecordsStore = vi.fn()
 const assertMeEntityPermission = vi.fn()
 const assertReadableQuery = vi.fn()
@@ -27,8 +27,8 @@ vi.mock('../schema/crmStorage.js', () => ({
   loadPromotedFields: (...args: unknown[]) => loadPromotedFields(...args),
 }))
 
-vi.mock('../auth/regionContext.js', () => ({
-  resolveRegionScope: (...args: unknown[]) => resolveRegionScope(...args),
+vi.mock('../auth/locationContext.js', () => ({
+  resolveLocationScope: (...args: unknown[]) => resolveLocationScope(...args),
 }))
 
 vi.mock('../adapters/records/relations.js', () => ({
@@ -79,7 +79,7 @@ import {
   relatedOwnerFilterIfNeeded,
   relatedOwnerSqlIfNeeded,
   ROW_OWNER_FIELD,
-  ROW_REGION_FIELD,
+  ROW_LOCATION_FIELD,
 } from './rowLevelSecurity.js'
 import {
   hardDeleteRecord,
@@ -98,9 +98,9 @@ function meB(): MeUser {
     roleName: 'Rep',
     roleAdminAccess: false,
     canAuthorReports: false,
-    regionId: 'reg-b',
-    accessAllRegions: false,
-    currentRegionId: 'reg-b',
+    locationId: 'reg-b',
+    accessAllLocations: false,
+    currentLocationId: 'reg-b',
     mustChangePassword: false,
   }
 }
@@ -108,7 +108,7 @@ function meB(): MeUser {
 const regionARow = {
   id: 'rec-a',
   [ROW_OWNER_FIELD]: 'user-b',
-  [ROW_REGION_FIELD]: 'reg-a',
+  [ROW_LOCATION_FIELD]: 'reg-a',
 }
 
 describe('region isolation (region-B vs region-A row)', () => {
@@ -120,11 +120,11 @@ describe('region isolation (region-B vs region-A row)', () => {
       modifyAll: false,
     })
     loadPromotedFields.mockReset()
-    loadPromotedFields.mockResolvedValue([{ apiName: ROW_REGION_FIELD }])
-    resolveRegionScope.mockReset()
-    resolveRegionScope.mockResolvedValue({
+    loadPromotedFields.mockResolvedValue([{ apiName: ROW_LOCATION_FIELD }])
+    resolveLocationScope.mockReset()
+    resolveLocationScope.mockResolvedValue({
       mode: 'scoped',
-      regionId: 'reg-b',
+      locationId: 'reg-b',
     })
     resolveRecordsStore.mockReset()
     assertMeEntityPermission.mockReset()
@@ -184,13 +184,13 @@ describe('region isolation (region-B vs region-A row)', () => {
       {
         _and: [
           { [ROW_OWNER_FIELD]: { _eq: 'user-b' } },
-          { [ROW_REGION_FIELD]: { _eq: 'reg-b' } },
+          { [ROW_LOCATION_FIELD]: { _eq: 'reg-b' } },
         ],
       },
     )
   })
 
-  it('relatedOwnerSqlIfNeeded ANDs region into EXISTS SQL', async () => {
+  it('relatedOwnerSqlIfNeeded ANDs location into EXISTS SQL', async () => {
     const frag = await relatedOwnerSqlIfNeeded(
       'patient',
       meB(),
@@ -199,18 +199,18 @@ describe('region isolation (region-B vs region-A row)', () => {
       'r',
     )
     expect(frag).not.toBeNull()
-    expect(frag!.sql).toContain('r.region_id')
+    expect(frag!.sql).toContain('r.location_id')
     expect(frag!.params).toContain('reg-b')
   })
 
-  it('applyOwnerFilterIfNeeded (rollups) ANDs region into the child filter', async () => {
+  it('applyOwnerFilterIfNeeded (rollups) ANDs location into the child filter', async () => {
     const filter = { parent_id: { _eq: 'p1' } }
     await expect(
       applyOwnerFilterIfNeeded('visit', { me: meB() }, filter),
     ).resolves.toEqual({
       _and: [
         {
-          _and: [filter, { [ROW_REGION_FIELD]: { _eq: 'reg-b' } }],
+          _and: [filter, { [ROW_LOCATION_FIELD]: { _eq: 'reg-b' } }],
         },
         { [ROW_OWNER_FIELD]: { _eq: 'user-b' } },
       ],

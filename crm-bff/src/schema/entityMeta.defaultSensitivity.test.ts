@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import {
   parseDefaultFieldSensitivity,
-  parseShareAcrossRegions,
+  parseShareAcrossLocations,
   readDefaultFieldSensitivity,
-  readShareAcrossRegions,
+  readShareAcrossLocations,
 } from './entityMeta.js'
 
 describe('defaultFieldSensitivity', () => {
@@ -21,18 +21,18 @@ describe('defaultFieldSensitivity', () => {
   })
 })
 
-describe('shareAcrossRegions', () => {
+describe('shareAcrossLocations', () => {
   it('defaults to false when unset', () => {
-    expect(parseShareAcrossRegions(undefined)).toBe(false)
-    expect(parseShareAcrossRegions(null)).toBe(false)
-    expect(readShareAcrossRegions({})).toBe(false)
+    expect(parseShareAcrossLocations(undefined)).toBe(false)
+    expect(parseShareAcrossLocations(null)).toBe(false)
+    expect(readShareAcrossLocations({})).toBe(false)
   })
 
   it('reads pack / Setup truthy values', () => {
-    expect(readShareAcrossRegions({ shareAcrossRegions: true })).toBe(true)
-    expect(readShareAcrossRegions({ share_across_regions: true })).toBe(true)
-    expect(parseShareAcrossRegions('true')).toBe(true)
-    expect(parseShareAcrossRegions(1)).toBe(true)
-    expect(parseShareAcrossRegions(false)).toBe(false)
+    expect(readShareAcrossLocations({ shareAcrossLocations: true })).toBe(true)
+    expect(readShareAcrossLocations({ share_across_regions: true })).toBe(true)
+    expect(parseShareAcrossLocations('true')).toBe(true)
+    expect(parseShareAcrossLocations(1)).toBe(true)
+    expect(parseShareAcrossLocations(false)).toBe(false)
   })
 })

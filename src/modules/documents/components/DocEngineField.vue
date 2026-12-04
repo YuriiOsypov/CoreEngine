@@ -28,6 +28,7 @@ import {
   loadDocTemplateById,
   loadPublishedDocTemplateOptions,
 } from '@/modules/documents/services/docTemplateService'
+import { resolveDocEngineProfileIds } from '@/modules/documents/services/docEngineRecordFilters'
 import {
   archiveDocValue,
   loadDocValueListItems,
@@ -38,9 +39,11 @@ const props = withDefaults(
     field: LayoutFieldMetadata
     collection: string
     recordId: string | number
+    /** Host record values — used to resolve DocEngine filter pairs. */
+    record?: Record<string, unknown> | null
     active?: boolean
   }>(),
-  { active: true },
+  { active: true, record: null },
 )
 
 const { t } = useTranslation()
@@ -51,6 +54,7 @@ const settings = computed(() => normalizeDocEngineSettings(props.field.docEngine
 const documents = ref<DocValueListItem[]>([])
 const loading = ref(false)
 const error = ref<string | null>(null)
+const resolvedProfileIds = ref<string[] | undefined>(undefined)
 
 const templatePickerVisible = ref(false)
 const templatePickerLoading = ref(false)
@@ -68,6 +72,16 @@ const filePreviewLoading = ref(false)
 
 const parentId = computed(() => String(props.recordId ?? ''))
 
+async function refreshProfileIds(): Promise<string[] | undefined> {
+  const ids = await resolveDocEngineProfileIds(
+    settings.value.filters,
+    props.record ?? null,
+    props.collection,
+  )
+  resolvedProfileIds.value = ids
+  return ids
+}
+
 async function refreshList(): Promise<void> {
   if (!props.active || !props.collection || !parentId.value) {
     documents.value = []
@@ -76,10 +90,12 @@ async function refreshList(): Promise<void> {
   loading.value = true
   error.value = null
   try {
+    const profileIds = await refreshProfileIds()
     documents.value = await loadDocValueListItems(
       props.collection,
       parentId.value,
       settings.value.templateId,
+      profileIds,
     )
   } catch (err) {
     documents.value = []
@@ -99,6 +115,8 @@ watch(
       props.collection,
       parentId.value,
       settings.value.templateId,
+      JSON.stringify(settings.value.filters),
+      JSON.stringify(props.record ?? null),
     ].join('|'),
   () => {
     void refreshList()
@@ -135,6 +153,7 @@ function openFill(templateId: string, docValueId?: string | null): void {
 }
 
 async function onNew(): Promise<void> {
+  const profileIds = await refreshProfileIds()
   const fixedTemplateId = settings.value.templateId
   if (fixedTemplateId) {
     openFill(fixedTemplateId)
@@ -144,7 +163,10 @@ async function onNew(): Promise<void> {
   templatePickerLoading.value = true
   templatePickerVisible.value = true
   try {
-    publishedTemplates.value = await loadPublishedDocTemplateOptions(props.collection)
+    publishedTemplates.value = await loadPublishedDocTemplateOptions(
+      props.collection,
+      { profileIds },
+    )
     if (publishedTemplates.value.length === 0) {
       templatePickerVisible.value = false
       toast.add({
@@ -452,6 +474,7 @@ async function onFillSaved(): Promise<void> {
       :doc-value-id="fillDocValueId"
       :export-mode="fillExportMode"
       :attach-file="fillAttachFile"
+      :profile-ids="resolvedProfileIds"
       @saved="onFillSaved"
     />
 

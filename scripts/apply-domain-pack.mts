@@ -114,6 +114,8 @@ interface PackEntity {
   singleton?: boolean
   /** Merged into entities.backend_config (e.g. rowLevelSecurity: "owner"). */
   backendConfig?: {
+    /** Platform / internal object — Object Manager “Show internal”. */
+    internal?: boolean
     rowLevelSecurity?: 'owner' | null
     defaultFieldSensitivity?: number
     /** M2O field for parent-owner inheritance on create. */
@@ -126,7 +128,7 @@ interface PackEntity {
      * Omit system region_id (shared catalog-style object). Turning off later
      * re-adds the field and backfills NULL region_id → Default.
      */
-    shareAcrossRegions?: boolean
+    shareAcrossLocations?: boolean
     /** Upserted by id into entities.backend_config.automations (does not wipe other rules). */
     automations?: EntityRecordAutomation[]
   }
@@ -479,6 +481,10 @@ const packEntityNames: string[] = []
 const packEntities = entitiesDoc.entities ?? []
 
 function packEntityBackendOpts(entity: PackEntity) {
+  const internal =
+    entity.backendConfig && 'internal' in entity.backendConfig
+      ? Boolean(entity.backendConfig.internal)
+      : undefined
   const rowLevelSecurity =
     entity.backendConfig && 'rowLevelSecurity' in entity.backendConfig
       ? entity.backendConfig.rowLevelSecurity
@@ -499,17 +505,18 @@ function packEntityBackendOpts(entity: PackEntity) {
     entity.backendConfig && 'rowLevelReadAlsoIfSameRole' in entity.backendConfig
       ? entity.backendConfig.rowLevelReadAlsoIfSameRole
       : undefined
-  const shareAcrossRegions =
-    entity.backendConfig && 'shareAcrossRegions' in entity.backendConfig
-      ? Boolean(entity.backendConfig.shareAcrossRegions)
+  const shareAcrossLocations =
+    entity.backendConfig && 'shareAcrossLocations' in entity.backendConfig
+      ? Boolean(entity.backendConfig.shareAcrossLocations)
       : undefined
   return {
+    internal,
     rowLevelSecurity,
     defaultFieldSensitivity,
     inheritOwnerFrom,
     rowLevelReadAlsoIf,
     rowLevelReadAlsoIfSameRole,
-    shareAcrossRegions,
+    shareAcrossLocations,
   }
 }
 
@@ -518,12 +525,13 @@ for (const entity of packEntities) {
   const apiName = entity.apiName.trim().toLowerCase()
   packEntityNames.push(apiName)
   const {
+    internal,
     rowLevelSecurity,
     defaultFieldSensitivity,
     inheritOwnerFrom,
     rowLevelReadAlsoIf,
     rowLevelReadAlsoIfSameRole,
-    shareAcrossRegions,
+    shareAcrossLocations,
   } = packEntityBackendOpts(entity)
 
   if (await entityExists(apiName)) {
@@ -534,6 +542,7 @@ for (const entity of packEntities) {
       displayTemplate: entity.displayTemplate ?? null,
       hidden: Boolean(entity.hidden),
       singleton: Boolean(entity.singleton),
+      ...(internal !== undefined ? { internal } : {}),
       ...(rowLevelSecurity !== undefined ? { rowLevelSecurity } : {}),
       ...(defaultFieldSensitivity !== undefined
         ? { defaultFieldSensitivity }
@@ -543,7 +552,7 @@ for (const entity of packEntities) {
       ...(rowLevelReadAlsoIfSameRole !== undefined
         ? { rowLevelReadAlsoIfSameRole }
         : {}),
-      ...(shareAcrossRegions !== undefined ? { shareAcrossRegions } : {}),
+      ...(shareAcrossLocations !== undefined ? { shareAcrossLocations } : {}),
     })
   } else {
     console.log(`  create entity: ${apiName}`)
@@ -560,14 +569,16 @@ for (const entity of packEntities) {
       { applyDdl: true },
     )
     if (
+      internal !== undefined ||
       rowLevelSecurity !== undefined ||
       defaultFieldSensitivity !== undefined ||
       inheritOwnerFrom !== undefined ||
       rowLevelReadAlsoIf !== undefined ||
       rowLevelReadAlsoIfSameRole !== undefined ||
-      shareAcrossRegions !== undefined
+      shareAcrossLocations !== undefined
     ) {
       await updateEntityMeta(apiName, {
+        ...(internal !== undefined ? { internal } : {}),
         ...(rowLevelSecurity !== undefined ? { rowLevelSecurity } : {}),
         ...(defaultFieldSensitivity !== undefined
           ? { defaultFieldSensitivity }
@@ -577,7 +588,7 @@ for (const entity of packEntities) {
         ...(rowLevelReadAlsoIfSameRole !== undefined
           ? { rowLevelReadAlsoIfSameRole }
           : {}),
-        ...(shareAcrossRegions !== undefined ? { shareAcrossRegions } : {}),
+        ...(shareAcrossLocations !== undefined ? { shareAcrossLocations } : {}),
       })
     }
   }

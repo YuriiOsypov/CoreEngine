@@ -102,7 +102,7 @@ async function entityFieldSet(apiName: string, names: string[]): Promise<Set<str
 async function loadTemplates(options: GenerateScheduleOptions) {
   const optionalFields = await entityFieldSet(SCHEDULE_TEMPLATE_COLLECTION, [
     'facility',
-    'region_id',
+    'location_id',
   ])
   const filter: Record<string, unknown> = {
     status: { _eq: PUBLISHED_STATUS },
@@ -148,7 +148,7 @@ async function loadTemplates(options: GenerateScheduleOptions) {
       date_start: row.date_start,
       date_end: row.date_end,
       facility: row.facility,
-      region_id: row.region_id,
+      location_id: row.location_id,
       template: row.template,
       providerIds,
     }
@@ -185,7 +185,7 @@ async function loadExistingSlotKeys(options: GenerateScheduleOptions): Promise<S
 }
 
 /**
- * Expand published templates into dated `crm_schedule` rows.
+ * Expand published templates into dated `schedule` rows.
  * Idempotent: existing provider+type+start+end rows are skipped.
  */
 export async function generateScheduleSlots(
@@ -198,7 +198,7 @@ export async function generateScheduleSlots(
       'name',
       'note',
       'facility',
-      'region_id',
+      'location_id',
       SCHEDULE_SLOT_TEMPLATE_FIELD,
     ]),
     loadM2ORelations(SCHEDULE_SLOT_COLLECTION),
@@ -207,7 +207,7 @@ export async function generateScheduleSlots(
   const slotHasName = slotFields.has('name')
   const slotHasNote = slotFields.has('note')
   const slotHasFacility = slotFields.has('facility')
-  const slotHasRegion = slotFields.has('region_id')
+  const slotHasLocation = slotFields.has('location_id')
   const slotLinksTemplate =
     slotFields.has(SCHEDULE_SLOT_TEMPLATE_FIELD) &&
     m2o.some(
@@ -235,7 +235,7 @@ export async function generateScheduleSlots(
 
     const type = typeof template.type === 'string' ? template.type : DEFAULT_INTAKE_TYPE
     const facilityId = fkIdFromValue(template.facility)
-    const regionId = fkIdFromValue(template.region_id)
+    const locationId = fkIdFromValue(template.location_id)
 
     for (let day = new Date(from); day <= to; day.setDate(day.getDate() + 1)) {
       for (const rule of rules) {
@@ -259,7 +259,7 @@ export async function generateScheduleSlots(
             date_end: dateEnd,
           }
           if (slotHasFacility && facilityId !== null) payload.facility = facilityId
-          if (slotHasRegion && regionId !== null) payload.region_id = regionId
+          if (slotHasLocation && locationId !== null) payload.location_id = locationId
           if (slotLinksTemplate) payload[SCHEDULE_SLOT_TEMPLATE_FIELD] = template.id
           if (slotHasName) payload.name = `${type}`
           if (slotHasNote) payload.note = null

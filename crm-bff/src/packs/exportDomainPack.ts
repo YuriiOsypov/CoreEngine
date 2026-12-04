@@ -251,8 +251,8 @@ export async function exportDomainPack(
     if (backendConfig.rowLevelFilterByUserRegion === true) {
       packBackend.rowLevelFilterByUserRegion = true
     }
-    if (backendConfig.shareAcrossRegions === true) {
-      packBackend.shareAcrossRegions = true
+    if (backendConfig.shareAcrossLocations === true) {
+      packBackend.shareAcrossLocations = true
     }
     if (
       Array.isArray(backendConfig.automations) &&
@@ -382,6 +382,7 @@ export async function exportDomainPack(
       )
       if (!tableExists[0]?.exists) continue
 
+      // audit-ignore: SQL-DYNAMIC quoteIdentUnsafe validates /^[a-z][a-z0-9_]*$/ then quotes; apiName from pack registry
       const rows = await query<Record<string, unknown>>(
         `SELECT * FROM crm_schema.${quoteIdentUnsafe(apiName)} ORDER BY record_id`,
       )

@@ -19,7 +19,7 @@ function route(path: string, collection: string, name = 'object-list'): RouteLoc
   } as unknown as RouteLocationNormalized
 }
 
-const registered = ['practitioner', 'crm_schedule', 'Setting']
+const registered = ['practitioner', 'schedule', 'Setting']
 
 describe('matchObjectCollection', () => {
   it('accepts the exact registry api_name', () => {

@@ -6,8 +6,8 @@ import {
   revokeAllRefreshTokensForUser,
 } from '../auth/localAuth.js'
 import { seedFullPermissionsForRole } from './rolePermissions.js'
-import { assertRegionExists } from './regionAdminService.js'
-import { listActiveRegionIds } from '../auth/regionContext.js'
+import { assertLocationExists } from './locationAdminService.js'
+import { listActiveLocationIds } from '../auth/locationContext.js'
 import { clearRowLevelSecurityCache } from './rowLevelSecurity.js'
 
 export interface AppRoleAdmin {
@@ -27,9 +27,9 @@ export interface AppUserAdmin {
   lastName: string | null
   roleId: string | null
   roleName: string | null
-  regionId: string | null
-  regionName: string | null
-  accessAllRegions: boolean
+  locationId: string | null
+  locationName: string | null
+  accessAllLocations: boolean
   isActive: boolean
   hasPassword: boolean
 }
@@ -51,8 +51,8 @@ export interface CreateAppUserInput {
   firstName?: string | null
   lastName?: string | null
   roleId?: string | null
-  regionId?: string | null
-  accessAllRegions?: boolean | null
+  locationId?: string | null
+  accessAllLocations?: boolean | null
   password?: string | null
   isActive?: boolean | null
 }
@@ -62,8 +62,8 @@ export interface UpdateAppUserInput {
   firstName?: string | null
   lastName?: string | null
   roleId?: string | null
-  regionId?: string | null
-  accessAllRegions?: boolean | null
+  locationId?: string | null
+  accessAllLocations?: boolean | null
   isActive?: boolean | null
 }
 
@@ -231,9 +231,9 @@ export async function listAppUsersAdmin(options?: {
     last_name: string | null
     role_id: string | null
     role_name: string | null
-    region_id: string | null
-    region_name: string | null
-    access_all_regions: boolean
+    location_id: string | null
+    location_name: string | null
+    access_all_locations: boolean
     is_active: boolean
     has_password: boolean
   }>(
@@ -245,14 +245,14 @@ export async function listAppUsersAdmin(options?: {
        u.last_name,
        u.role_id::text AS role_id,
        r.name AS role_name,
-       u.region_id::text AS region_id,
-       rg.name AS region_name,
-       COALESCE(u.access_all_regions, false) AS access_all_regions,
+       u.location_id::text AS location_id,
+       rg.name AS location_name,
+       COALESCE(u.access_all_locations, false) AS access_all_locations,
        u.is_active,
        (c.user_id IS NOT NULL) AS has_password
      FROM public.app_users u
      LEFT JOIN public.app_roles r ON r.id = u.role_id
-     LEFT JOIN public.app_regions rg ON rg.id = u.region_id
+     LEFT JOIN public.app_locations rg ON rg.id = u.location_id
      LEFT JOIN public.app_user_credentials c ON c.user_id = u.id
      WHERE ${where.join(' AND ')}
      ORDER BY u.first_name NULLS LAST, u.last_name NULLS LAST, u.email NULLS LAST`,
@@ -267,9 +267,9 @@ export async function listAppUsersAdmin(options?: {
     lastName: row.last_name,
     roleId: row.role_id,
     roleName: row.role_name,
-    regionId: row.region_id,
-    regionName: row.region_name,
-    accessAllRegions: Boolean(row.access_all_regions),
+    locationId: row.location_id,
+    locationName: row.location_name,
+    accessAllLocations: Boolean(row.access_all_locations),
     isActive: Boolean(row.is_active),
     hasPassword: Boolean(row.has_password),
   }))
@@ -306,14 +306,14 @@ export async function createAppUser(input: CreateAppUserInput): Promise<AppUserA
 
   const roleId = input.roleId ? String(input.roleId).trim() : null
   await assertRoleExists(roleId)
-  const accessAllRegions = input.accessAllRegions === true
+  const accessAllLocations = input.accessAllLocations === true
   // All-regions grant clears home region; otherwise assign home region (admins included).
-  let regionId = accessAllRegions
+  let locationId = accessAllLocations
     ? null
-    : input.regionId
-      ? String(input.regionId).trim()
+    : input.locationId
+      ? String(input.locationId).trim()
       : null
-  await assertRegionExists(regionId)
+  await assertLocationExists(locationId)
 
   const id = randomUUID()
   const backendUserId = id
@@ -323,8 +323,8 @@ export async function createAppUser(input: CreateAppUserInput): Promise<AppUserA
 
   await query(
     `INSERT INTO public.app_users (
-       id, auth_user_id, email, first_name, last_name, role_id, region_id,
-       access_all_regions, backend_user_id, is_active
+       id, auth_user_id, email, first_name, last_name, role_id, location_id,
+       access_all_locations, backend_user_id, is_active
      ) VALUES ($1::uuid, NULL, $2, $3, $4, $5::uuid, $6::uuid, $7, $8, $9)`,
     [
       id,
@@ -332,8 +332,8 @@ export async function createAppUser(input: CreateAppUserInput): Promise<AppUserA
       firstName,
       lastName,
       roleId,
-      regionId,
-      accessAllRegions,
+      locationId,
+      accessAllLocations,
       backendUserId,
       isActive,
     ],
@@ -365,13 +365,13 @@ export async function updateAppUser(
     first_name: string | null
     last_name: string | null
     role_id: string | null
-    region_id: string | null
-    access_all_regions: boolean
+    location_id: string | null
+    access_all_locations: boolean
     is_active: boolean
   }>(
     `SELECT id::text AS id, email, first_name, last_name, role_id::text AS role_id,
-            region_id::text AS region_id,
-            COALESCE(access_all_regions, false) AS access_all_regions,
+            location_id::text AS location_id,
+            COALESCE(access_all_locations, false) AS access_all_locations,
             is_active
      FROM public.app_users WHERE id = $1::uuid LIMIT 1`,
     [userId],
@@ -394,18 +394,18 @@ export async function updateAppUser(
   await assertRoleExists(nextRoleId)
 
   const nextAccessAll =
-    input.accessAllRegions !== undefined && input.accessAllRegions !== null
-      ? Boolean(input.accessAllRegions)
-      : Boolean(existing[0].access_all_regions)
+    input.accessAllLocations !== undefined && input.accessAllLocations !== null
+      ? Boolean(input.accessAllLocations)
+      : Boolean(existing[0].access_all_locations)
 
-  let nextRegionId =
-    input.regionId === undefined
-      ? existing[0].region_id
-      : input.regionId === null || String(input.regionId).trim() === ''
+  let nextLocationId =
+    input.locationId === undefined
+      ? existing[0].location_id
+      : input.locationId === null || String(input.locationId).trim() === ''
         ? null
-        : String(input.regionId).trim()
-  if (nextAccessAll) nextRegionId = null
-  await assertRegionExists(nextRegionId)
+        : String(input.locationId).trim()
+  if (nextAccessAll) nextLocationId = null
+  await assertLocationExists(nextLocationId)
 
   const nextFirst =
     input.firstName !== undefined
@@ -426,8 +426,8 @@ export async function updateAppUser(
          first_name = $3,
          last_name = $4,
          role_id = $5::uuid,
-         region_id = $6::uuid,
-         access_all_regions = $7,
+         location_id = $6::uuid,
+         access_all_locations = $7,
          is_active = $8,
          updated_at = now()
      WHERE id = $1::uuid`,
@@ -437,14 +437,14 @@ export async function updateAppUser(
       nextFirst,
       nextLast,
       nextRoleId,
-      nextRegionId,
+      nextLocationId,
       nextAccessAll,
       nextActive,
     ],
   )
   if (
-    existing[0].region_id !== nextRegionId ||
-    Boolean(existing[0].access_all_regions) !== nextAccessAll
+    existing[0].location_id !== nextLocationId ||
+    Boolean(existing[0].access_all_locations) !== nextAccessAll
   ) {
     clearRowLevelSecurityCache()
   }
@@ -467,18 +467,18 @@ export async function updateAppUser(
 
 /**
  * Self-service home region update for the signed-in user profile.
- * - Concrete regionId → sets region_id and clears access_all_regions.
+ * - Concrete regionId → sets region_id and clears access_all_locations.
  * - null regionId → All regions; only when allowAllRegions (already had grant or admin).
  * - Concrete region must be in allowedRegionIds unless allowAllRegions
- *   (admin or existing access_all_regions). Prevents cross-region self-move.
+ *   (admin or existing access_all_locations). Prevents cross-region self-move.
  */
-export async function updateMyRegion(
+export async function updateMyLocation(
   userId: string,
-  regionId: string | null,
+  locationId: string | null,
   options: {
-    allowAllRegions: boolean
-    /** Regions the caller may pick when not allowAllRegions (from listAvailableRegionIdsForMe). */
-    allowedRegionIds?: string[]
+    allowAllLocations: boolean
+    /** Locations the caller may pick when not allowAllLocations (from listAvailableLocationIdsForMe). */
+    allowedLocationIds?: string[]
   },
 ): Promise<AppUserAdmin> {
   const id = String(userId || '').trim()
@@ -486,50 +486,50 @@ export async function updateMyRegion(
 
   const existing = await query<{
     id: string
-    region_id: string | null
-    access_all_regions: boolean
+    location_id: string | null
+    access_all_locations: boolean
   }>(
     `SELECT id::text AS id,
-            region_id::text AS region_id,
-            COALESCE(access_all_regions, false) AS access_all_regions
+            location_id::text AS location_id,
+            COALESCE(access_all_locations, false) AS access_all_locations
      FROM public.app_users WHERE id = $1::uuid LIMIT 1`,
     [id],
   )
   if (!existing[0]) throw new Error(`User not found: ${id}`)
 
   const requested =
-    regionId === null || String(regionId).trim() === ''
+    locationId === null || String(locationId).trim() === ''
       ? null
-      : String(regionId).trim()
+      : String(locationId).trim()
 
   let nextAccessAll = false
-  let nextRegionId: string | null = requested
+  let nextLocationId: string | null = requested
   if (!requested) {
-    if (!options.allowAllRegions) {
-      throw new Error('Home region is required')
+    if (!options.allowAllLocations) {
+      throw new Error('Home location is required')
     }
     nextAccessAll = true
-    nextRegionId = null
+    nextLocationId = null
   } else {
-    await assertRegionExists(requested)
-    const activeIds = await listActiveRegionIds()
+    await assertLocationExists(requested)
+    const activeIds = await listActiveLocationIds()
     if (!activeIds.includes(requested)) {
-      throw new Error(`Region is not active: ${requested}`)
+      throw new Error(`Location is not active: ${requested}`)
     }
-    if (!options.allowAllRegions) {
-      const allowed = (options.allowedRegionIds ?? [])
+    if (!options.allowAllLocations) {
+      const allowed = (options.allowedLocationIds ?? [])
         .map((value) => String(value || '').trim())
         .filter(Boolean)
       if (!allowed.includes(requested)) {
-        throw new Error(`Region is not available: ${requested}`)
+        throw new Error(`Location is not available: ${requested}`)
       }
     }
-    nextRegionId = requested
+    nextLocationId = requested
   }
 
   if (
-    existing[0].region_id === nextRegionId &&
-    Boolean(existing[0].access_all_regions) === nextAccessAll
+    existing[0].location_id === nextLocationId &&
+    Boolean(existing[0].access_all_locations) === nextAccessAll
   ) {
     const users = await listAppUsersAdmin({ includeInactive: true })
     const current = users.find((user) => user.id === id)
@@ -539,11 +539,11 @@ export async function updateMyRegion(
 
   await query(
     `UPDATE public.app_users
-     SET region_id = $2::uuid,
-         access_all_regions = $3,
+     SET location_id = $2::uuid,
+         access_all_locations = $3,
          updated_at = now()
      WHERE id = $1::uuid`,
-    [id, nextRegionId, nextAccessAll],
+    [id, nextLocationId, nextAccessAll],
   )
   clearRowLevelSecurityCache()
 

@@ -12,7 +12,7 @@ export const AVAILABILITY_MAX_RANGE_MS = 31 * 24 * 60 * 60 * 1000
 export const AVAILABILITY_ROW_LIMIT = 1000
 
 /**
- * `crm_schedule` walls are stored as timestamptz clock-face (08:00 → 08:00Z) and
+ * `schedule` walls are stored as timestamptz clock-face (08:00 → 08:00Z) and
  * reinterpreted in Company TZ on read (Rome → 07:00Z). Widen SQL filters so a
  * converted slot still finds its raw intake row (hold re-check uses a tight range).
  */

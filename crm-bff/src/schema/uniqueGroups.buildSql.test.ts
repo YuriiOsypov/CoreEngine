@@ -14,19 +14,19 @@ describe('buildUniqueIndexSql optional unique nulls', () => {
   it('adds field IS NOT NULL so many NULL keys can coexist under NULLS NOT DISTINCT', () => {
     const sql = buildUniqueIndexSql('appointment', group, 'crm_schema', 'appointment', {
       archive: 'deleted',
-      includeRegionId: true,
+      includeLocationId: true,
     })
     expect(sql).toContain('NULLS NOT DISTINCT')
-    expect(sql).toContain('"region_id", "booking_idempotency_key"')
+    expect(sql).toContain('"location_id", "booking_idempotency_key"')
     expect(sql).toContain('is_deleted IS NOT TRUE')
     expect(sql).toContain('"booking_idempotency_key" IS NOT NULL')
   })
 
-  it('uniqueValueNotNullPredicates skips region_id', () => {
+  it('uniqueValueNotNullPredicates skips location_id', () => {
     expect(
       uniqueValueNotNullPredicates({
         name: 'pair',
-        fields: ['region_id', 'email'],
+        fields: ['location_id', 'email'],
       }),
     ).toEqual(['"email" IS NOT NULL'])
   })
@@ -34,13 +34,13 @@ describe('buildUniqueIndexSql optional unique nulls', () => {
   it('uniqueIndexMissingNullPredicates detects legacy indexes', () => {
     expect(
       uniqueIndexMissingNullPredicates(
-        'CREATE UNIQUE INDEX uq ON crm_schema.appointment (region_id, booking_idempotency_key) NULLS NOT DISTINCT WHERE is_deleted IS NOT TRUE',
+        'CREATE UNIQUE INDEX uq ON crm_schema.appointment (location_id, booking_idempotency_key) NULLS NOT DISTINCT WHERE is_deleted IS NOT TRUE',
         group,
       ),
     ).toBe(true)
     expect(
       uniqueIndexMissingNullPredicates(
-        'CREATE UNIQUE INDEX uq ON crm_schema.appointment (region_id, booking_idempotency_key) NULLS NOT DISTINCT WHERE is_deleted IS NOT TRUE AND booking_idempotency_key IS NOT NULL',
+        'CREATE UNIQUE INDEX uq ON crm_schema.appointment (location_id, booking_idempotency_key) NULLS NOT DISTINCT WHERE is_deleted IS NOT TRUE AND booking_idempotency_key IS NOT NULL',
         group,
       ),
     ).toBe(false)

@@ -5,14 +5,14 @@ import {
   isRolesAssetCollection,
 } from '../../roles/roleNames.js'
 import { isUsersAssetCollection } from '../../users/userNames.js'
-import { isRegionsAssetCollection } from '../../regions/regionNames.js'
+import { isLocationsAssetCollection } from '../../locations/locationNames.js'
 import { listRoles } from '../../services/rolesService.js'
 import {
-  createAppRegion,
-  listRegionAssets,
-  regionInputFromRecordData,
-  updateAppRegion,
-} from '../../services/regionAdminService.js'
+  createAppLocation,
+  listLocationAssets,
+  locationInputFromRecordData,
+  updateAppLocation,
+} from '../../services/locationAdminService.js'
 import { listUsers, updateUserProfile } from '../usersAdapter.js'
 import { findFile, findFiles, listFiles, listRecordFiles } from '../filesAdapter.js'
 import { assertMeEntityPermission } from '../../services/rolePermissions.js'
@@ -84,13 +84,13 @@ import {
 import {
   applyOwnerFilterIfNeeded,
   assertOwnerAccessIfNeeded,
-  entityHasRegionField,
+  entityHasLocationField,
   ownerAccessCheckFields,
   readRecordOwnerId,
-  readRecordRegionId,
-  ROW_REGION_FIELD,
+  readRecordLocationId,
+  ROW_LOCATION_FIELD,
 } from '../../services/rowLevelSecurity.js'
-import { resolveRegionScope } from '../../auth/regionContext.js'
+import { resolveLocationScope } from '../../auth/locationContext.js'
 import {
   assertInheritOwnerParentImmutable,
   resolveEffectiveCreateOwnerId,
@@ -207,7 +207,7 @@ function stripClientAuditUserFields(
 }
 
 /**
- * Strip client region_id unless the caller has access_all_regions
+ * Strip client region_id unless the caller has access_all_locations
  * (scoped users never move records across regions via update).
  */
 async function stripClientRegionField(
@@ -215,11 +215,11 @@ async function stripClientRegionField(
   data: Record<string, unknown>,
   me: MeUser | null | undefined,
 ): Promise<Record<string, unknown>> {
-  if (!(ROW_REGION_FIELD in data)) return data
-  if (!(await entityHasRegionField(entityApiName))) return data
-  if (me?.accessAllRegions === true) return data
+  if (!(ROW_LOCATION_FIELD in data)) return data
+  if (!(await entityHasLocationField(entityApiName))) return data
+  if (me?.accessAllLocations === true) return data
   const next = { ...data }
-  delete next[ROW_REGION_FIELD]
+  delete next[ROW_LOCATION_FIELD]
   return next
 }
 
@@ -229,11 +229,11 @@ async function resolveCreateRegionId(
   me: MeUser | null | undefined,
   data: Record<string, unknown>,
 ): Promise<string | null> {
-  if (!(await entityHasRegionField(entityApiName))) return null
-  const scope = await resolveRegionScope(me)
-  if (scope.mode === 'scoped' && scope.regionId) return scope.regionId
+  if (!(await entityHasLocationField(entityApiName))) return null
+  const scope = await resolveLocationScope(me)
+  if (scope.mode === 'scoped' && scope.locationId) return scope.locationId
   if (scope.mode === 'all') {
-    const fromClient = readRecordRegionId(data)
+    const fromClient = readRecordLocationId(data)
     if (!fromClient) {
       throw new Error(
         `Permission denied: create on ${entityApiName} (region_id required)`,
@@ -292,7 +292,7 @@ async function stampAuditUsers(
   mode: 'create' | 'update',
   actorUserId?: string | null,
   ownerUserId?: string | null,
-  regionId?: string | null,
+  locationId?: string | null,
 ): Promise<Record<string, unknown>> {
   const actor =
     typeof actorUserId === 'string' && actorUserId.trim()
@@ -303,7 +303,7 @@ async function stampAuditUsers(
       ? ownerUserId.trim()
       : actor
   const region =
-    typeof regionId === 'string' && regionId.trim() ? regionId.trim() : ''
+    typeof locationId === 'string' && locationId.trim() ? locationId.trim() : ''
   const nowIso = new Date().toISOString()
   const promoted = await loadPromotedFields(entityApiName)
   const names = new Set(promoted.map((field) => field.apiName))
@@ -322,7 +322,7 @@ async function stampAuditUsers(
   if (mode === 'create') {
     if (names.has('user_created') && actor) next.user_created = actor
     if (names.has('owner_id') && owner) next.owner_id = owner
-    if (names.has(ROW_REGION_FIELD) && region) next[ROW_REGION_FIELD] = region
+    if (names.has(ROW_LOCATION_FIELD) && region) next[ROW_LOCATION_FIELD] = region
     if (names.has('user_updated') && actor) next.user_updated = actor
   } else if (names.has('user_updated') && actor) {
     next.user_updated = actor
@@ -870,7 +870,7 @@ async function findManyRegionAssets(
       : ids.length
         ? Math.max(ids.length, 1)
         : 100
-  const nodes = await listRegionAssets({
+  const nodes = await listLocationAssets({
     ids: ids.length ? ids : null,
     search,
     includeInactive: ids.length > 0,
@@ -895,7 +895,7 @@ async function findOneRegionRecord(
   id: string,
   fields: string[] | null | undefined,
 ): Promise<Record<string, unknown>> {
-  const rows = await listRegionAssets({
+  const rows = await listLocationAssets({
     ids: [String(id)],
     includeInactive: true,
     limit: 1,
@@ -953,7 +953,7 @@ export async function findManyRecords(
   if (isUsersAssetCollection(entity)) {
     return findManyUserAssets(params)
   }
-  if (isRegionsAssetCollection(entity)) {
+  if (isLocationsAssetCollection(entity)) {
     return findManyRegionAssets(params)
   }
   const apiName = await resolveEntity(entity)
@@ -1108,7 +1108,7 @@ export async function findOneRecord(
     if (!row) throw new Error(`User not found: ${id}`)
     return row
   }
-  if (isRegionsAssetCollection(entity)) {
+  if (isLocationsAssetCollection(entity)) {
     return findOneRegionRecord(id, fields)
   }
   const apiName = await resolveEntity(entity)
@@ -1217,10 +1217,10 @@ export async function createRecord(
       'Create users via Setup → Users (records API cannot create login users)',
     )
   }
-  if (isRegionsAssetCollection(entity)) {
+  if (isLocationsAssetCollection(entity)) {
     assertRegionRecordWriteAccess(options.access)
-    const input = regionInputFromRecordData(data)
-    const created = await createAppRegion({ ...input, name: String(input.name ?? '') })
+    const input = locationInputFromRecordData(data)
+    const created = await createAppLocation({ ...input, name: String(input.name ?? '') })
     return findOneRegionRecord(created.id, fields)
   }
   const apiName = await resolveEntity(entity)
@@ -1247,7 +1247,7 @@ export async function createRecord(
   const autoNumberFields = await loadAutoNumberFields(apiName)
   const maxAttempts = autoNumberFields.length > 0 ? 5 : 1
   const stampRegionId = isSystemRecordAccess(options.access)
-    ? readRecordRegionId(withoutClientRegion)
+    ? readRecordLocationId(withoutClientRegion)
     : await resolveCreateRegionId(apiName, createMe, withoutClientRegion)
 
   let lastError: unknown = null
@@ -1363,9 +1363,9 @@ export async function updateRecord(
     }
     return updated
   }
-  if (isRegionsAssetCollection(entity)) {
+  if (isLocationsAssetCollection(entity)) {
     assertRegionRecordWriteAccess(options.access)
-    await updateAppRegion(String(id), regionInputFromRecordData(data))
+    await updateAppLocation(String(id), locationInputFromRecordData(data))
     return findOneRegionRecord(String(id), fields)
   }
   const apiName = await resolveEntity(entity)
@@ -1577,7 +1577,7 @@ export async function softDeleteRecord(
       'Deactivate users via Setup → Users (records API cannot archive login users)',
     )
   }
-  if (isRegionsAssetCollection(entity)) {
+  if (isLocationsAssetCollection(entity)) {
     throw new Error(
       'Deactivate or delete regions via Setup → Regions (records API cannot archive regions)',
     )
@@ -1630,7 +1630,7 @@ export async function softDeleteRecord(
   // Stamp Last Modified By / date so archived lists can show who/when deleted.
   // Schedule templates keep Status; every other object archives with is_deleted.
   let archivePatch: Record<string, unknown> =
-    apiName === 'crm_schedule_template'
+    apiName === 'schedule_template'
       ? { status: 'archived', date_updated: new Date().toISOString() }
       : { is_deleted: true, date_updated: new Date().toISOString() }
   archivePatch = await stampAuditUsers(
@@ -1689,7 +1689,7 @@ export async function restoreRecord(
       'Reactivate users via Setup → Users (records API cannot restore login users)',
     )
   }
-  if (isRegionsAssetCollection(entity)) {
+  if (isLocationsAssetCollection(entity)) {
     throw new Error(
       'Reactivate regions via Setup → Regions (records API cannot restore regions)',
     )
@@ -1749,7 +1749,7 @@ export async function hardDeleteRecord(
       'Delete users via Setup → Users (records API cannot hard-delete login users)',
     )
   }
-  if (isRegionsAssetCollection(entity)) {
+  if (isLocationsAssetCollection(entity)) {
     throw new Error(
       'Delete regions via Setup → Regions (records API cannot hard-delete regions)',
     )

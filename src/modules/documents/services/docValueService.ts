@@ -28,6 +28,8 @@ const LIST_FIELDS = [
   'template.name',
   'template.role',
   'template.role.id',
+  'template.profile',
+  'template.profile.id',
   'template_snapshot',
   'visit',
   'parent_collection',
@@ -110,6 +112,7 @@ export async function loadDocValueListItems(
   parentCollection: string,
   parentId: string,
   templateId?: string | null,
+  profileIds?: string[],
 ): Promise<DocValueListItem[]> {
   const roleId = await currentUserRole()
   const templateFilter =
@@ -134,7 +137,7 @@ export async function loadDocValueListItems(
       if (!template || typeof template !== 'object') {
         return true
       }
-      return canAccessDocTemplate(template, roleId)
+      return canAccessDocTemplate(template, roleId, profileIds)
     })
     .map(toListItem)
 }

@@ -13,8 +13,6 @@ export interface LinkedAuthUser {
   is_active: boolean
   role_backend_id: string | null
   is_admin: boolean | null
-  password_hash: string | null
-  must_change_password: boolean
 }
 
 function isUniqueViolation(error: unknown): boolean {
@@ -30,12 +28,9 @@ const LINKED_USER_SELECT = `SELECT u.id::text AS id,
             u.email,
             u.is_active,
             r.backend_role_id AS role_backend_id,
-            COALESCE(r.is_admin, false) AS is_admin,
-            c.password_hash,
-            COALESCE(c.must_change_password, false) AS must_change_password
+            COALESCE(r.is_admin, false) AS is_admin
      FROM public.app_users u
-     LEFT JOIN public.app_roles r ON r.id = u.role_id
-     LEFT JOIN public.app_user_credentials c ON c.user_id = u.id`
+     LEFT JOIN public.app_roles r ON r.id = u.role_id`
 
 async function loadLinkedUserById(userId: string): Promise<LinkedAuthUser | null> {
   const rows = await query<LinkedAuthUser>(

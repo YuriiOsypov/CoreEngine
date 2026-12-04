@@ -42,24 +42,8 @@
       ]
     },
     {
-      "apiName": "profile",
-      "label": "Profile",
-      "icon": "category",
-      "group": "Clinic",
-      "displayTemplate": "{{name}}",
-      "fields": [
-        {
-          "apiName": "active",
-          "label": "Active",
-          "type": "BOOLEAN",
-          "interface": "boolean",
-          "options": { "default": true }
-        }
-      ]
-    },
-    {
-      "apiName": "location",
-      "label": "Location",
+      "apiName": "region",
+      "label": "Region",
       "icon": "place",
       "group": "Clinic",
       "displayTemplate": "{{name}}",
@@ -84,7 +68,7 @@
       "label": "Service",
       "icon": "medical_services",
       "group": "Clinic",
-      "displayTemplate": "{{name}}",
+      "displayTemplate": "{{description}}",
       "fields": [
         {
           "apiName": "profile_id",
@@ -98,14 +82,21 @@
           "relationMeta": { "on_delete": "RESTRICT" }
         },
         {
-          "apiName": "location_id",
-          "label": "Location",
+          "apiName": "region_id",
+          "label": "Region",
           "type": "UUID",
           "interface": "select-dropdown-m2o",
           "relationKind": "M2O",
-          "relatedEntity": "location",
+          "relatedEntity": "region",
           "isIndexed": true,
           "relationMeta": { "on_delete": "SET NULL" }
+        },
+        {
+          "apiName": "description",
+          "label": "Description",
+          "type": "STRING",
+          "interface": "input",
+          "options": { "maxLength": 255 }
         },
         {
           "apiName": "duration_minutes",
@@ -230,6 +221,16 @@
           "relatedEntity": "practitioner",
           "isIndexed": true,
           "relationMeta": { "on_delete": "SET NULL" }
+        },
+        {
+          "apiName": "profile_id",
+          "label": "Profile",
+          "type": "UUID",
+          "interface": "select-dropdown-m2o",
+          "relationKind": "M2O",
+          "relatedEntity": "profile",
+          "isIndexed": true,
+          "relationMeta": { "on_delete": "SET NULL" }
         }
       ]
     },
@@ -283,12 +284,12 @@
           "relationMeta": { "on_delete": "SET NULL" }
         },
         {
-          "apiName": "location_id",
-          "label": "Location",
+          "apiName": "region_id",
+          "label": "Region",
           "type": "UUID",
           "interface": "select-dropdown-m2o",
           "relationKind": "M2O",
-          "relatedEntity": "location",
+          "relatedEntity": "region",
           "isIndexed": true,
           "relationMeta": { "on_delete": "SET NULL" }
         },
@@ -330,7 +331,7 @@
       ]
     },
     {
-      "apiName": "crm_schedule_template",
+      "apiName": "schedule_template",
       "label": "Schedule template",
       "icon": "event_repeat",
       "group": "Clinic",
@@ -389,8 +390,8 @@
       ]
     },
     {
-      "apiName": "crm_schedule",
-      "label": "Schedule slot",
+      "apiName": "schedule",
+      "label": "Schedule",
       "icon": "calendar_month",
       "group": "Clinic",
       "displayTemplate": "{{name}}",
@@ -441,7 +442,7 @@
           "type": "UUID",
           "interface": "select-dropdown-m2o",
           "relationKind": "M2O",
-          "relatedEntity": "crm_schedule_template",
+          "relatedEntity": "schedule_template",
           "isIndexed": true,
           "relationMeta": { "on_delete": "SET NULL" }
         },
